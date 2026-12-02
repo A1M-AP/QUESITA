@@ -10,8 +10,12 @@ export interface BackupInfo {
   name: string
   sizeBytes: number
   createdAt: string
-  kind: 'automatica' | 'manuale' | 'migrazione'
+  kind: 'automatica' | 'manuale' | 'migrazione' | 'sicurezza' | 'importata'
 }
+
+/** Copie create automaticamente prima di un ripristino o di una cancellazione dei dati. */
+export const SAFETY_PREFIX = 'sicurezza-'
+export const IMPORTED_PREFIX = 'importata-'
 
 export function listBackups(dir: string): BackupInfo[] {
   let names: string[]
@@ -29,7 +33,11 @@ export function listBackups(dir: string): BackupInfo[] {
         ? 'automatica'
         : name.startsWith(MANUAL_PREFIX)
           ? 'manuale'
-          : 'migrazione'
+          : name.startsWith(SAFETY_PREFIX)
+            ? 'sicurezza'
+            : name.startsWith(IMPORTED_PREFIX)
+              ? 'importata'
+              : 'migrazione'
       return { file, name, sizeBytes: st.size, createdAt: st.mtime.toISOString(), kind }
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))

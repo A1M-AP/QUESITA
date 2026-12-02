@@ -1,10 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createService } from '../core/service'
-import { UserFacingError, fromZodError } from '../core/errors'
+import { UserFacingError, fromZodError, notFound as notFoundError } from '../core/errors'
 import { ZodError } from 'zod'
-import { openDatabase, backupTo, timestampForFile, type OpenResult } from '../db/database'
+import { openDatabase, backupTo, timestampForFile, transaction, type OpenResult } from '../db/database'
 import { SqliteRepository } from '../db/sqliteRepository'
 import { SettingsStore } from '../db/settingsStore'
 import { autoBackupIfDue, createBackup, listBackups } from '../db/backups'
@@ -21,6 +21,11 @@ import { basicVerifier } from '../core/verification/basicVerifier'
 import { createRunner, type Runner } from './verificationRunner'
 import { IPC_CHANNEL, type ApiResult, type AppMethods } from '../shared/api'
 import { createSecretStore } from './secretStore'
+import { SqliteQuizStore } from '../db/quizStore'
+import { createQuizService } from '../core/quiz/service'
+import { applyPendingOperation, inspectBackup, scheduleReset, scheduleRestore, type AppliedOperation } from '../db/restore'
+import { IMPORTED_PREFIX } from '../db/backups'
+import { readdirSync } from 'node:fs'
 import { SqliteAiUsageStore } from '../db/aiUsageStore'
 import { createCloudAi, estimateCloud, scopeOf } from '../core/ai/cloudVerifier'
 import { createAiSettingsService } from '../core/ai/settingsService'
@@ -29,7 +34,11 @@ import type { Verifier } from '../core/verification/types'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
-const paths = resolveDataPaths({ env: process.env, appDataDir: app.getPath('appData') })
+const paths = resolveDataPaths({
+  env: process.env,
+  appDataDir: app.getPath('appData'),
+  exeDir: app.isPackaged ? dirname(process.execPath) : undefined
+})
 // Cache e dati di Chromium restano nella cartella dati, mai accanto all'exe.
 app.setPath('userData', join(paths.root, 'electron'))
 const log = createLogger(paths.logs)
@@ -42,6 +51,14 @@ if (!app.requestSingleInstanceLock()) {
 let opened: OpenResult | null = null
 let mainWindow: BrowserWindow | null = null
 let runner: Runner | null = null
+let lastOperation: AppliedOperation | null = null
+
+/** Riavvia l'app (anche nella versione portable, rilanciando l'exe originale). */
+function restartApp(): void {
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE
+  app.relaunch(portable ? { execPath: portable, args: [] } : undefined)
+  app.quit()
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -146,6 +163,7 @@ function registerIpc(result: OpenResult): void {
     }
   }
   const service = createService(repository, undefined, { onQuestionSaved: (id) => enqueue([id], 'modifica') })
+  const quiz = createQuizService(new SqliteQuizStore(db), repository)
   const importStore = new SqliteImportStore(db)
   const imports = createImportService(importStore, repository, { onImported: (ids) => enqueue(ids, 'importazione') })
 
@@ -163,7 +181,8 @@ function registerIpc(result: OpenResult): void {
       paths,
       logFile: log.file,
       preMigrationBackup: result.preMigrationBackup,
-      platform: process.platform
+      platform: process.platform,
+      lastOperation
     }),
     getSettings: () => settings.get(),
     updateSettings: (patch) => {
@@ -299,6 +318,68 @@ function registerIpc(result: OpenResult): void {
       runner?.kick()
       return n
     },
+    quizCreate: (input) => quiz.createSession(input),
+    quizGet: (id) => quiz.getSession(id),
+    quizAnswer: (id, itemId, answer) => quiz.answer(id, itemId, answer),
+    quizFinish: (id) => quiz.finish(id),
+    quizList: (limit) => quiz.listSessions(limit),
+    quizDelete: (id) => quiz.deleteSession(id),
+    quizProgress: () => quiz.progress(),
+    quizSourceCounts: (paniereIds) => quiz.sourceCounts(paniereIds),
+
+    backupInspect: (name) => {
+      const file = backupFile(name)
+      return { name: basename(file), ...inspectBackup(file) }
+    },
+    backupImportFile: async () => {
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Scegli una copia di QUESITA da ripristinare',
+        properties: ['openFile'],
+        filters: [{ name: 'Database QUESITA', extensions: ['sqlite'] }]
+      })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const check = inspectBackup(choice.filePaths[0])
+      if (!check.ok) throw new UserFacingError(check.problem ?? 'Copia non utilizzabile.', 'validation')
+      // La copia esterna entra nella cartella dei backup: il ripristino lavora solo su file che QUESITA controlla.
+      const name = `${IMPORTED_PREFIX}${timestampForFile()}.sqlite`
+      await mkdir(paths.backups, { recursive: true })
+      await copyFile(choice.filePaths[0], join(paths.backups, name))
+      log.info('Copia esterna importata nella cartella dei backup')
+      return { name, ...check }
+    },
+    backupRestore: (name) => {
+      const check = scheduleRestore(paths.root, paths.backups, backupFile(name))
+      if (!check.ok) throw new UserFacingError(check.problem ?? 'Copia non utilizzabile.', 'validation')
+      log.info('Ripristino di una copia programmato: riavvio')
+      setTimeout(restartApp, 300)
+    },
+    dataClear: (what) => {
+      if (what === 'verifications') {
+        transaction(db, () => {
+          db.exec('DELETE FROM verifications; DELETE FROM verification_jobs;')
+          db.exec("UPDATE questions SET verification_status = 'none'")
+        })
+        // Le domande rientrano nella coda come nuove (con le stesse protezioni sui costi).
+        verification.recover()
+        ai.guardBulk()
+        runner?.kick()
+      } else if (what === 'quiz') {
+        quiz.deleteHistory()
+      } else if (what === 'aiUsage') {
+        db.exec('DELETE FROM ai_usage')
+      } else if (what === 'archive') {
+        db.exec('UPDATE import_batches SET stored_file = NULL')
+        for (const f of existsSync(paths.archive) ? readdirSync(paths.archive) : []) void rm(join(paths.archive, f), { force: true })
+      } else {
+        throw new UserFacingError('Operazione non valida', 'validation')
+      }
+      log.info(`Dati cancellati su richiesta: ${what}`)
+    },
+    dataDeleteAll: () => {
+      scheduleReset(paths.root)
+      log.info('Cancellazione completa dei dati programmata: riavvio')
+      setTimeout(restartApp, 300)
+    },
     importCancel: (id) => {
       const batch = imports.get(id).batch
       imports.cancel(id)
@@ -310,6 +391,14 @@ function registerIpc(result: OpenResult): void {
         if (stillUsed.n === 0) void rm(join(paths.archive, batch.storedFile), { force: true })
       }
     }
+  }
+
+  /** Solo nomi di file nella cartella dei backup: nessun percorso arbitrario dall'interfaccia. */
+  function backupFile(name: unknown): string {
+    if (typeof name !== 'string' || basename(name) !== name || !name.endsWith('.sqlite')) throw notFoundError('Copia')
+    const file = join(paths.backups, name)
+    if (!existsSync(file)) throw notFoundError('Copia')
+    return file
   }
 
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
@@ -342,6 +431,19 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   log.info(`Avvio QUESITA ${app.getVersion()} (cartella dati: modalità ${paths.mode})`)
+  // Ripristino o cancellazione programmati dall'utente: si applicano prima di aprire i dati.
+  lastOperation = applyPendingOperation({
+    dataRoot: paths.root,
+    database: paths.database,
+    backupDir: paths.backups,
+    extraPaths: [paths.secrets, paths.archive]
+  })
+  if (lastOperation) {
+    log.info(
+      `${lastOperation.action === 'restore' ? 'Ripristino' : 'Cancellazione dei dati'} ${lastOperation.error ? 'non riuscito' : 'completato'}` +
+        (lastOperation.safetyBackup ? ' (copia dello stato precedente salvata)' : '')
+    )
+  }
   try {
     opened = openDatabase(paths.database, { backupDir: paths.backups })
     if (opened.previousVersion !== opened.currentVersion) {

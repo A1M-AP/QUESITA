@@ -1,0 +1,188 @@
+import type { Id, QuestionKind } from '../core/model'
+import type { QuizItemRecord, QuizSessionRecord, QuizStore } from '../core/quiz/service'
+import type { QuizOutcome, QuizProgress, QuizSession, QuizSource } from '../core/quiz/types'
+import type { VerificationState } from '../core/verification/types'
+import { transaction, type Db } from './database'
+
+type Row = Record<string, unknown>
+const json = <T>(v: unknown, fallback: T): T => {
+  try {
+    return typeof v === 'string' ? (JSON.parse(v) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** Domanda con una risposta indicata dalla fonte: l'unica che si può correggere in un quiz. */
+const HAS_ANSWER = `((q.kind = 'open' AND TRIM(q.original_answer_text) <> '')
+  OR (q.kind = 'multiple_choice' AND EXISTS (SELECT 1 FROM question_options o WHERE o.question_id = q.id AND o.is_original_correct = 1)))`
+/** Esito dell'ultima risposta data (le domande saltate non contano). */
+const LAST_OUTCOME = `(SELECT i.outcome FROM quiz_items i WHERE i.question_id = q.id AND i.outcome IN ('correct', 'wrong')
+  ORDER BY i.answered_at DESC LIMIT 1)`
+
+export class SqliteQuizStore implements QuizStore {
+  constructor(private readonly db: Db) {}
+
+  private all(sql: string, ...p: Array<string | number | null>): Row[] {
+    return this.db.prepare(sql).all(...p) as Row[]
+  }
+
+  eligibleQuestionIds(f: { paniereIds: Id[]; kinds: QuestionKind[]; source: QuizSource }): Id[] {
+    const where = [HAS_ANSWER, `q.kind IN (${f.kinds.map(() => '?').join(', ')})`]
+    const params: string[] = [...f.kinds]
+    if (f.paniereIds.length) {
+      where.push(`q.paniere_id IN (${f.paniereIds.map(() => '?').join(', ')})`)
+      params.push(...f.paniereIds)
+    }
+    if (f.source === 'wrong') where.push(`${LAST_OUTCOME} = 'wrong'`)
+    if (f.source === 'unseen') where.push(`${LAST_OUTCOME} IS NULL`)
+    if (f.source === 'review') where.push(`q.verification_status = 'review'`)
+    return this.all(`SELECT q.id FROM questions q WHERE ${where.join(' AND ')} ORDER BY q.created_at, q.id`, ...params).map((r) =>
+      String(r.id)
+    )
+  }
+
+  insertSession(s: QuizSessionRecord, items: QuizItemRecord[]): void {
+    transaction(this.db, () => {
+      this.db
+        .prepare(
+          `INSERT INTO quiz_sessions (id, kind, feedback, title, settings_json, total, created_at, finished_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .run(s.id, s.kind, s.feedback, s.title, JSON.stringify(s.settings), s.total, s.createdAt)
+      const stmt = this.db.prepare(
+        `INSERT INTO quiz_items (id, session_id, question_id, paniere_id, position, kind, question_text, options_json,
+           expected_json, reference_answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      for (const i of items) {
+        stmt.run(i.id, s.id, i.questionId, i.paniereId, i.position, i.kind, i.questionText, JSON.stringify(i.options), JSON.stringify(i.expected), i.referenceAnswer)
+      }
+    })
+  }
+
+  getSession(id: Id): QuizSessionRecord | null {
+    const r = this.db.prepare('SELECT * FROM quiz_sessions WHERE id = ?').get(id) as Row | undefined
+    if (!r) return null
+    return {
+      id: String(r.id),
+      kind: String(r.kind) as QuizSessionRecord['kind'],
+      feedback: String(r.feedback) as QuizSessionRecord['feedback'],
+      title: String(r.title),
+      settings: json(r.settings_json, {}),
+      total: Number(r.total),
+      createdAt: String(r.created_at),
+      finishedAt: r.finished_at ? String(r.finished_at) : null
+    }
+  }
+
+  listItems(sessionId: Id): QuizItemRecord[] {
+    return this.all('SELECT * FROM quiz_items WHERE session_id = ? ORDER BY position', sessionId).map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.session_id),
+      questionId: r.question_id ? String(r.question_id) : null,
+      paniereId: r.paniere_id ? String(r.paniere_id) : null,
+      position: Number(r.position),
+      kind: String(r.kind) as QuestionKind,
+      questionText: String(r.question_text),
+      options: json(r.options_json, []),
+      expected: json(r.expected_json, []),
+      referenceAnswer: String(r.reference_answer),
+      selected: r.selected_json ? json<string[]>(r.selected_json, []) : null,
+      openAnswer: r.open_answer === null || r.open_answer === undefined ? null : String(r.open_answer),
+      outcome: r.outcome ? (String(r.outcome) as QuizOutcome) : null,
+      answeredAt: r.answered_at ? String(r.answered_at) : null
+    }))
+  }
+
+  saveAnswer(itemId: Id, a: { selected: string[] | null; openAnswer: string | null; outcome: QuizOutcome; answeredAt: string }): void {
+    this.db
+      .prepare('UPDATE quiz_items SET selected_json = ?, open_answer = ?, outcome = ?, answered_at = ? WHERE id = ? AND outcome IS NULL')
+      .run(a.selected ? JSON.stringify(a.selected) : null, a.openAnswer, a.outcome, a.answeredAt, itemId)
+  }
+
+  finish(sessionId: Id, at: string): void {
+    this.db.prepare('UPDATE quiz_sessions SET finished_at = ? WHERE id = ? AND finished_at IS NULL').run(at, sessionId)
+  }
+
+  listSessions(limit: number): QuizSession[] {
+    return this.all(
+      `SELECT s.*,
+         (SELECT COUNT(*) FROM quiz_items i WHERE i.session_id = s.id AND i.outcome IS NOT NULL) answered,
+         (SELECT COUNT(*) FROM quiz_items i WHERE i.session_id = s.id AND i.outcome = 'correct') correct,
+         (SELECT COUNT(*) FROM quiz_items i WHERE i.session_id = s.id AND i.outcome = 'wrong') wrong,
+         (SELECT COUNT(*) FROM quiz_items i WHERE i.session_id = s.id AND i.outcome = 'skipped') skipped
+       FROM quiz_sessions s ORDER BY s.created_at DESC LIMIT ?`,
+      limit
+    ).map((r) => ({
+      id: String(r.id),
+      kind: String(r.kind) as QuizSession['kind'],
+      feedback: String(r.feedback) as QuizSession['feedback'],
+      title: String(r.title),
+      total: Number(r.total),
+      createdAt: String(r.created_at),
+      finishedAt: r.finished_at ? String(r.finished_at) : null,
+      answered: Number(r.answered),
+      correct: Number(r.correct),
+      wrong: Number(r.wrong),
+      skipped: Number(r.skipped)
+    }))
+  }
+
+  deleteSession(id: Id): boolean {
+    return Number(this.db.prepare('DELETE FROM quiz_sessions WHERE id = ?').run(id).changes) > 0
+  }
+
+  deleteAll(): number {
+    return Number(this.db.prepare('DELETE FROM quiz_sessions').run().changes)
+  }
+
+  questionStates(ids: Id[]): Map<Id, VerificationState> {
+    const out = new Map<Id, VerificationState>()
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500)
+      for (const r of this.all(`SELECT id, verification_status FROM questions WHERE id IN (${chunk.map(() => '?').join(', ')})`, ...chunk)) {
+        out.set(String(r.id), String(r.verification_status) as VerificationState)
+      }
+    }
+    return out
+  }
+
+  progress(): QuizProgress {
+    const rows = this.all(
+      `WITH e AS (
+         SELECT q.id, q.paniere_id, q.verification_status vs, ${LAST_OUTCOME} lo FROM questions q WHERE ${HAS_ANSWER}
+       )
+       SELECT p.id pid, p.name pname, s.name sname,
+         COUNT(e.id) eligible,
+         SUM(CASE WHEN e.lo IS NOT NULL THEN 1 ELSE 0 END) seen,
+         SUM(CASE WHEN e.lo = 'correct' THEN 1 ELSE 0 END) lc,
+         SUM(CASE WHEN e.lo = 'wrong' THEN 1 ELSE 0 END) lw,
+         SUM(CASE WHEN e.vs = 'review' THEN 1 ELSE 0 END) rv
+       FROM e JOIN panieri p ON p.id = e.paniere_id JOIN subjects s ON s.id = p.subject_id
+       GROUP BY p.id ORDER BY s.name, p.name`
+    )
+    const byPaniere = rows.map((r) => ({
+      paniereId: String(r.pid),
+      paniereName: String(r.pname),
+      subjectName: String(r.sname),
+      eligible: Number(r.eligible),
+      seen: Number(r.seen),
+      lastCorrect: Number(r.lc),
+      lastWrong: Number(r.lw)
+    }))
+    const sum = (k: 'eligible' | 'seen' | 'lastCorrect' | 'lastWrong') => byPaniere.reduce((a, r) => a + r[k], 0)
+    const totals = this.db
+      .prepare(`SELECT (SELECT COUNT(*) FROM quiz_sessions) s, (SELECT COUNT(*) FROM quiz_items WHERE outcome IN ('correct', 'wrong')) a`)
+      .get() as Row
+    return {
+      eligible: sum('eligible'),
+      seen: sum('seen'),
+      lastCorrect: sum('lastCorrect'),
+      lastWrong: sum('lastWrong'),
+      reviewFlagged: rows.reduce((a, r) => a + Number(r.rv), 0),
+      sessions: Number(totals.s),
+      answeredTotal: Number(totals.a),
+      byPaniere
+    }
+  }
+}

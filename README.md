@@ -3,9 +3,9 @@
 **Preparati. Esercitati. Supera.**
 
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
-risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz e simulazioni d'esame.
+risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: **Milestone 5** (versione 0.5.0). Questo README descrive solo ciò che è realmente implementato.
+> Stato: **Milestone 6** (versione 0.6.0). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -21,9 +21,11 @@ risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz 
 - Dettaglio della domanda con risposta originale, riquadro "Verifica" (stato, esito, spiegazione, fonti,
   storico, revisione manuale) e, per le domande importate, la provenienza (file, pagina, lezione,
   numero, affidabilità della lettura e risposta trovata nel documento).
-- Dashboard con conteggi reali, panieri recenti e prossimi esami.
+- **Quiz e ripasso** (vedi [Quiz e ripasso](#quiz-e-ripasso)): esercitazioni, simulazioni d'esame e ripasso
+  delle domande sbagliate, con progressi per paniere.
+- Dashboard con conteggi reali, riquadro di studio, panieri recenti e prossimi esami.
 - Impostazioni: tema (sistema, chiaro, scuro), cartella dati, copie di sicurezza manuali e automatiche,
-  esportazione di una copia del database.
+  esportazione e **ripristino** di una copia, **cancellazione dei dati** per categoria o completa.
 - Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore.
 - Funziona completamente offline. **Nessun dato viene inviato in rete** finché non attivi l'AI cloud
   (vedi [Intelligenza artificiale](#intelligenza-artificiale)), che è disattivata per impostazione predefinita.
@@ -168,11 +170,25 @@ marchio o modello è fisso: scegli il tipo di API, l'indirizzo e il nome del mod
   di rete o del server: nuovo tentativo con attese crescenti.
 - **Log**: registrano solo eventi (provider aggiunto, chiave salvata, consenso), mai chiavi, prompt o risposte.
 
-## Non ancora disponibile
+## Quiz e ripasso
 
-Quiz, ripasso e statistiche
-arrivano nelle milestone successive (vedi [Roadmap](#roadmap)). L'interfaccia non mostra pulsanti
-per queste funzioni.
+La pagina **Quiz** usa solo le domande che hanno una **risposta indicata dalla fonte** (quella importata o
+inserita): la correzione non si basa mai su un esito dell'AI. Funziona completamente offline.
+
+- **Esercitazione**: scegli panieri, tipi di domanda (scelta multipla, aperte), numero di domande e se vedere
+  la correzione subito o alla fine.
+- **Simulazione d'esame**: la correzione arriva solo alla fine.
+- **Ripasso**: pulsanti rapidi per le domande sbagliate l'ultima volta, quelle segnalate "da rivedere" dalla
+  verifica e quelle mai affrontate.
+- Domande e opzioni sono mescolate. Nella scelta multipla si possono selezionare più opzioni (anche con le
+  lettere della tastiera); la risposta è giusta solo se coincide esattamente con quella indicata dalla fonte.
+- Le domande aperte si **autovalutano**: scrivi la risposta (facoltativo), mostra quella della fonte e indica
+  se era giusta.
+- Se la verifica segnala una domanda come "da rivedere", il quiz lo dice accanto alla correzione.
+- Ogni sessione salva una copia del testo delle domande: modificare o eliminare una domanda non altera le
+  sessioni già fatte.
+- **Progressi**: domande affrontate, giuste e sbagliate all'ultima risposta, per paniere. Derivano solo dalle
+  risposte date nei quiz; le domande saltate non contano.
 
 ## Requisiti per lo sviluppo
 
@@ -197,12 +213,18 @@ Comandi utili:
 | `npm test` | Esegue i test (dominio, migrazioni, persistenza, copie di sicurezza) |
 | `npm run typecheck` | Controllo dei tipi TypeScript |
 | `npm run build` | Compila l'app in `out/` |
-| `npm run dist:win` | Crea l'exe portable in `release/` (da eseguire su Windows) |
+| `npm run dist:win` | Crea l'exe portable e la versione zip in `release/` (da eseguire su Windows) |
 
 ## Versione portable per Windows
 
-`npm run dist:win` produce `release\QUESITA-0.3.0-portable.exe`: un solo file, avviabile senza
-installazione e senza diritti di amministratore. Al primo avvio Windows SmartScreen può mostrare un
+`npm run dist:win` produce due versioni, entrambe senza installazione e senza diritti di amministratore:
+
+- `release\QUESITA-0.6.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+  quindi l'apertura richiede qualche secondo in più.
+- `release\QUESITA-0.6.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+  `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
+
+Le due versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un
 avviso perché l'exe non è firmato digitalmente: scegli "Ulteriori informazioni" e poi "Esegui comunque".
 
 ### Dove sono salvati i dati
@@ -211,7 +233,7 @@ I dati sono **separati dall'exe**, quindi sostituirlo o aggiornarlo non li cance
 scelta in quest'ordine:
 
 1. variabile d'ambiente `QUESITA_DATA_DIR`, se impostata;
-2. cartella `QUESITA-data` **accanto all'exe**, se esiste (modalità chiavetta USB: crea tu la cartella
+2. cartella `QUESITA-data` **accanto all'exe** (portable o `QUESITA.exe` della versione zip), se esiste (modalità chiavetta USB: crea tu la cartella
    vuota vicino all'exe per attivarla);
 3. altrimenti `%APPDATA%\QUESITA` (ad esempio `C:\Users\<nome>\AppData\Roaming\QUESITA`).
 
@@ -219,7 +241,8 @@ La cartella in uso è indicata in **Impostazioni › Dati locali**, con un pulsa
 
 ```
 QUESITA\
-  quesita.sqlite        database (domande, panieri, impostazioni)
+  quesita.sqlite        database (domande, panieri, verifiche, quiz, impostazioni)
+  credenziali.json      chiavi API cifrate con il sistema (solo se ne salvi una)
   backup\               copie di sicurezza
   archivio\             copie dei file importati (solo se lo scegli durante l'importazione)
   logs\quesita.log      registro tecnico: solo eventi ed errori, mai il testo delle domande
@@ -244,10 +267,36 @@ modificarlo: in quel caso usa la versione più recente.
 - **Manuale**: Impostazioni › "Crea copia ora". Non viene mai eliminata automaticamente.
 - **Esporta copia…**: salva una copia del database dove preferisci (ad esempio su un disco esterno).
 - **Pre-migrazione**: creata prima di ogni aggiornamento dello schema. Non viene mai eliminata automaticamente.
+- **Di sicurezza** (`sicurezza-…`): creata in automatico prima di un ripristino o di una cancellazione completa.
 
 ### Ripristino
 
-Il ripristino dall'app arriverà nella Milestone 6. Per ora la procedura è manuale:
+Da **Impostazioni › Copie di sicurezza**:
+
+- **Ripristina** accanto a una copia dell'elenco, oppure **Ripristina da file…** per una copia esterna (viene
+  prima copiata nella cartella dei backup come `importata-…`).
+- QUESITA controlla la copia (integrità, che sia un database QUESITA, versione non più recente dell'app) e
+  mostra quante domande e panieri contiene. Dopo la conferma si riavvia, salva una copia dello stato attuale e
+  sostituisce i dati. Al riavvio un avviso conferma l'operazione e indica dove è la copia dello stato precedente.
+- Una copia di uno schema più vecchio viene aggiornata automaticamente, come in un normale aggiornamento.
+
+### Cancellazione dei dati
+
+Da **Impostazioni › Cancella dati**, sempre con conferma:
+
+- cronologia delle verifiche (le domande tornano "da verificare");
+- sessioni e progressi dei quiz;
+- statistiche d'uso dell'AI;
+- file importati archiviati;
+- **Elimina tutti i dati**: database, chiavi salvate e file archiviati. Le copie di sicurezza restano e prima
+  viene creata una copia dello stato attuale. L'app si riavvia vuota.
+
+La cache dell'interfaccia (`electron\`) non contiene dati personali e si ricrea da sola; i log contengono solo
+eventi tecnici e si possono eliminare a mano ad app chiusa.
+
+### Ripristino manuale
+
+Se l'app non si apre, la procedura manuale resta possibile:
 
 1. Chiudi QUESITA.
 2. Apri la cartella dati (Impostazioni › "Apri la cartella dati", oppure `%APPDATA%\QUESITA`).
@@ -258,8 +307,8 @@ Il ripristino dall'app arriverà nella Milestone 6. Per ora la procedura è manu
 
 ### Limiti della versione portable
 
-- L'exe portable si estrae in una cartella temporanea a ogni avvio: il primo avvio può richiedere
-  qualche secondo.
+- L'exe portable si estrae in una cartella temporanea a ogni avvio: l'apertura richiede qualche secondo.
+  Per un avvio più rapido usa la versione zip.
 - Non si integra con il menu Start e non si aggiorna da solo.
 - Si può aprire una sola finestra di QUESITA alla volta, per non usare lo stesso database due volte.
 - In modalità chiavetta USB non rimuovere la chiavetta con l'app aperta.
@@ -289,13 +338,14 @@ Scelte principali:
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
 
-### Modello dati (schema v4)
+### Modello dati (schema v5)
 
 ```
 courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
                      1─* exams       panieri 1─* import_batches 1─* questions (provenienza)
 questions 1─* verification_jobs (coda)     questions 1─* verifications 1─* verification_sources
 app_settings (chiave/valore)   ai_usage (giorno, provider: richieste, token, errori)   schema_migrations
+quiz_sessions 1─* quiz_items ─? questions (copia del testo e della risposta al momento della sessione)
 ```
 
 `import_batches` conserva le bozze di importazione e il riepilogo di quelle completate. Le domande importate
@@ -310,6 +360,10 @@ stato mostrato, `questions.import_flags` le segnalazioni dell'importazione. L'ag
 `ai_usage` (v4) contiene solo contatori giornalieri per provider. Provider e opzioni AI sono in `app_settings`;
 le chiavi no (sono nel file cifrato `credenziali.json`).
 
+`quiz_sessions` e `quiz_items` (v5) salvano le sessioni di quiz: ogni elemento conserva una copia di testo,
+opzioni e risposta della fonte, oltre alla risposta data e all'esito. Se la domanda viene eliminata la sessione
+resta (il collegamento diventa vuoto). I progressi si calcolano da queste tabelle.
+
 Le cancellazioni sono a cascata, sempre precedute da una conferma con il riepilogo degli elementi coinvolti.
 `questions.original_answer_text` e `question_options.is_original_correct` contengono **solo** la risposta
 della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verification_sources`.
@@ -323,7 +377,7 @@ della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verific
 | 3 | Verifica automatica: coda, stati, fonti, revisione manuale | **Completata** |
 | 4 | Provider AI cloud e gestione sicura delle chiavi | **Completata** (da provare con una chiave reale) |
 | 5 | Provider AI locale opzionale e modalità offline completa | **Completata** (da provare con Ollama o LM Studio reali) |
-| 6 | Quiz, ripasso, progressi, ripristino backup, rifinitura portable | Da fare |
+| 6 | Quiz, ripasso, progressi, ripristino backup, cancellazione dati, versione zip | **Completata** |
 | 7 | Preparazione architetturale e documentazione per il SaaS | Da fare |
 
 ## Licenza

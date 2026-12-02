@@ -13,6 +13,8 @@ export type Route =
   | { page: 'import'; paniereId?: string }
   | { page: 'import-review'; batchId: string }
   | { page: 'verification' }
+  | { page: 'quiz' }
+  | { page: 'quiz-session'; id: string }
   | { page: 'settings' }
 
 export const NavContext = createContext<(r: Route) => void>(() => {})

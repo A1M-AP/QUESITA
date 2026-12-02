@@ -5,6 +5,7 @@ import { useNav } from '../nav'
 export function DashboardPage() {
   const nav = useNav()
   const summary = useLoad(() => call('dashboard'), [])
+  const study = useLoad(() => call('quizProgress'), [])
 
   return (
     <>
@@ -37,6 +38,27 @@ export function DashboardPage() {
                   </div>
                 ))}
               </dl>
+
+              <LoadState state={study}>
+                {(q) =>
+                  q.eligible > 0 && (
+                    <Section
+                      title="Studio"
+                      actions={
+                        <button className="btn btn-primary" onClick={() => nav({ page: 'quiz' })}>
+                          {q.lastWrong > 0 ? `Ripassa le sbagliate (${q.lastWrong})` : 'Fai un quiz'}
+                        </button>
+                      }
+                    >
+                      <p>
+                        {q.sessions === 0
+                          ? `Hai ${plural(q.eligible, 'domanda pronta', 'domande pronte')} per i quiz. Non hai ancora fatto sessioni.`
+                          : `Hai affrontato ${q.seen} domande su ${q.eligible}: ${q.lastCorrect} giuste e ${q.lastWrong} sbagliate l’ultima volta, in ${plural(q.sessions, 'sessione', 'sessioni')}.`}
+                      </p>
+                    </Section>
+                  )
+                }
+              </LoadState>
 
               <Section title="Panieri recenti">
                 {s.recentPanieri.length === 0 ? (

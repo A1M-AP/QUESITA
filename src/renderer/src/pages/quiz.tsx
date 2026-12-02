@@ -1,0 +1,625 @@
+/**
+ * Quiz e ripasso: avvio di una sessione, risposta domanda per domanda, risultati e progressi.
+ * La correzione usa la risposta originale della fonte; gli avvisi della verifica restano visibili.
+ */
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  QUIZ_KIND_LABEL,
+  QUIZ_SOURCE_LABEL,
+  QUIZ_SOURCES,
+  type NewQuizInput,
+  type QuizAnswerInput,
+  type QuizItemView,
+  type QuizSource,
+  type QuizView
+} from '../../../core/quiz/types'
+import { STATE_LABEL } from '../../../core/verification/types'
+import { call, errorMessage } from '../api'
+import { ConfirmDialog, EmptyState, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
+import { useNav } from '../nav'
+
+const pct = (n: number, d: number) => (d === 0 ? '—' : n > 0 && n / d < 0.01 ? '<1%' : `${Math.round((n / d) * 100)}%`)
+
+function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => void; preset?: Partial<NewQuizInput> }) {
+  const toast = useToast()
+  const progress = useLoad(() => call('quizProgress'), [])
+  const [form, setForm] = useState<Required<Pick<NewQuizInput, 'kind' | 'source' | 'count' | 'feedback'>> & { paniereIds: string[]; kinds: Array<'multiple_choice' | 'open'> }>({
+    kind: 'practice',
+    source: 'all',
+    count: 20,
+    feedback: 'immediate',
+    paniereIds: [],
+    kinds: ['multiple_choice', 'open'],
+    ...(preset as object)
+  })
+  const counts = useLoad(() => call('quizSourceCounts', form.paniereIds), [form.paniereIds.join(',')])
+  const [busy, setBusy] = useState(false)
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      onCreated(await call('quizCreate', form))
+    } catch (err) {
+      toast(errorMessage(err), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <LoadState state={progress}>
+      {(p) =>
+        p.eligible === 0 ? (
+          <EmptyState
+            title="Nessuna domanda per i quiz"
+            text="I quiz usano le domande con la risposta indicata dalla fonte. Aggiungi o importa domande con risposta per iniziare."
+          />
+        ) : (
+          <form className="quiz-form" onSubmit={submit}>
+            <fieldset className="kind-switch">
+              <legend>Tipo di sessione</legend>
+              {(['practice', 'exam'] as const).map((k) => (
+                <label key={k} className={`chip${form.kind === k ? ' chip-active' : ''}`}>
+                  <input type="radio" name="quiz-kind" checked={form.kind === k} onChange={() => set({ kind: k, feedback: k === 'exam' ? 'end' : 'immediate' })} />
+                  {QUIZ_KIND_LABEL[k]}
+                </label>
+              ))}
+            </fieldset>
+            <p className="muted small">
+              {form.kind === 'exam'
+                ? 'Simulazione d’esame: vedi i risultati solo alla fine (le domande aperte si autovalutano subito).'
+                : 'Esercitazione: puoi scegliere se vedere la correzione subito o alla fine.'}
+            </p>
+
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="quiz-source">Domande</label>
+                <select id="quiz-source" value={form.source} onChange={(e) => set({ source: e.target.value as QuizSource })}>
+                  {QUIZ_SOURCES.map((s) => (
+                    <option key={s} value={s}>
+                      {QUIZ_SOURCE_LABEL[s]}
+                      {counts.data ? ` (${counts.data[s]})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="quiz-count">Numero di domande</label>
+                <input id="quiz-count" type="number" min={1} max={200} value={form.count} onChange={(e) => set({ count: Math.max(1, Math.min(200, Number(e.target.value) || 1)) })} />
+              </div>
+              {form.kind !== 'exam' && (
+                <div className="field">
+                  <label htmlFor="quiz-feedback">Correzione</label>
+                  <select id="quiz-feedback" value={form.feedback} onChange={(e) => set({ feedback: e.target.value as 'immediate' | 'end' })}>
+                    <option value="immediate">Subito dopo ogni risposta</option>
+                    <option value="end">Alla fine della sessione</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <fieldset className="kind-switch">
+              <legend>Tipi di domanda</legend>
+              {(
+                [
+                  ['multiple_choice', 'Scelta multipla'],
+                  ['open', 'Aperte (autovalutazione)']
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k} className={`chip${form.kinds.includes(k) ? ' chip-active' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={form.kinds.includes(k)}
+                    onChange={(e) => set({ kinds: e.target.checked ? [...form.kinds, k] : form.kinds.filter((x) => x !== k) })}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+
+            <fieldset className="paniere-pick">
+              <legend>Panieri {form.paniereIds.length === 0 && <span className="muted small">(tutti)</span>}</legend>
+              {p.byPaniere.map((b) => (
+                <label key={b.paniereId} className="check">
+                  <input
+                    type="checkbox"
+                    checked={form.paniereIds.includes(b.paniereId)}
+                    onChange={(e) =>
+                      set({ paniereIds: e.target.checked ? [...form.paniereIds, b.paniereId] : form.paniereIds.filter((x) => x !== b.paniereId) })
+                    }
+                  />{' '}
+                  {b.subjectName} › {b.paniereName} <span className="muted small">({plural(b.eligible, 'domanda', 'domande')})</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <div className="actions">
+              <button className="btn btn-primary" disabled={busy || form.kinds.length === 0}>
+                {busy ? 'Preparazione…' : 'Inizia'}
+              </button>
+            </div>
+          </form>
+        )
+      }
+    </LoadState>
+  )
+}
+
+export function QuizHomePage() {
+  const nav = useNav()
+  const toast = useToast()
+  const progress = useLoad(() => call('quizProgress'), [])
+  const sessions = useLoad(() => call('quizList', 30), [])
+  const counts = useLoad(() => call('quizSourceCounts', []), [])
+  const open = (v: QuizView) => nav({ page: 'quiz-session', id: v.session.id })
+  const quick = async (source: QuizSource) => {
+    try {
+      open(await call('quizCreate', { kind: 'review', source, count: 20, feedback: 'immediate' }))
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="Quiz e ripasso" subtitle="Esercitati sulle risposte salvate. Funziona anche offline." />
+      <LoadState state={progress}>
+        {(p) => (
+          <dl className="stats" aria-label="Progressi">
+            <div className="stat">
+              <dt>Domande per i quiz</dt>
+              <dd>{p.eligible}</dd>
+            </div>
+            <div className="stat">
+              <dt>Affrontate</dt>
+              <dd>
+                {p.seen} <span className="muted small">({pct(p.seen, p.eligible)})</span>
+              </dd>
+            </div>
+            <div className="stat">
+              <dt>Giuste l’ultima volta</dt>
+              <dd>
+                {p.lastCorrect} <span className="muted small">({pct(p.lastCorrect, p.seen)})</span>
+              </dd>
+            </div>
+            <div className="stat">
+              <dt>Da ripassare</dt>
+              <dd>{p.lastWrong}</dd>
+            </div>
+            <div className="stat">
+              <dt>Sessioni</dt>
+              <dd>{p.sessions}</dd>
+            </div>
+          </dl>
+        )}
+      </LoadState>
+
+      <LoadState state={counts}>
+        {(c) =>
+          c.all > 0 && (
+            <div className="actions quick-actions">
+              <button className="btn" disabled={c.wrong === 0} onClick={() => void quick('wrong')}>
+                Ripassa le sbagliate ({c.wrong})
+              </button>
+              <button className="btn" disabled={c.review === 0} onClick={() => void quick('review')}>
+                Ripassa quelle da rivedere ({c.review})
+              </button>
+              <button className="btn" disabled={c.unseen === 0} onClick={() => void quick('unseen')}>
+                Mai affrontate ({c.unseen})
+              </button>
+            </div>
+          )
+        }
+      </LoadState>
+
+      <Section title="Nuova sessione">
+        <NewSessionForm onCreated={open} />
+      </Section>
+
+      <Section title="Sessioni recenti">
+        <LoadState state={sessions}>
+          {(list) =>
+            list.length === 0 ? (
+              <p className="muted">Nessuna sessione ancora.</p>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Sessione</th>
+                    <th scope="col">Data</th>
+                    <th scope="col">Risultato</th>
+                    <th scope="col">Stato</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((s) => (
+                    <tr key={s.id}>
+                      <td>
+                        <button className="link" onClick={() => nav({ page: 'quiz-session', id: s.id })}>
+                          {s.title}
+                        </button>
+                      </td>
+                      <td>{formatDateTime(s.createdAt)}</td>
+                      <td>
+                        {s.finishedAt || s.feedback === 'immediate'
+                          ? `${s.correct} giuste su ${s.total} · ${s.wrong} sbagliate · ${s.skipped} saltate`
+                          : `${s.answered} risposte su ${s.total}`}
+                      </td>
+                      <td>{s.finishedAt ? 'Conclusa' : 'In corso'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          }
+        </LoadState>
+      </Section>
+
+      <LoadState state={progress}>
+        {(p) =>
+          p.byPaniere.length > 0 && (
+            <Section title="Progressi per paniere">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Paniere</th>
+                    <th scope="col">Domande</th>
+                    <th scope="col">Affrontate</th>
+                    <th scope="col">Giuste l’ultima volta</th>
+                    <th scope="col">Sbagliate l’ultima volta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {p.byPaniere.map((b) => (
+                    <tr key={b.paniereId}>
+                      <td>
+                        {b.subjectName} › {b.paniereName}
+                      </td>
+                      <td>{b.eligible}</td>
+                      <td>
+                        {b.seen} ({pct(b.seen, b.eligible)})
+                      </td>
+                      <td>
+                        {b.lastCorrect} ({pct(b.lastCorrect, b.seen)})
+                      </td>
+                      <td>{b.lastWrong}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="muted small">
+                I dati vengono solo dalle risposte che hai dato nei quiz. “Giuste l’ultima volta” considera l’ultima risposta data a
+                ogni domanda; le domande saltate non contano.
+              </p>
+            </Section>
+          )
+        }
+      </LoadState>
+    </>
+  )
+}
+
+const OUTCOME_TEXT = { correct: 'Giusta', wrong: 'Sbagliata', skipped: 'Saltata' } as const
+const OUTCOME_CLASS = { correct: 'tag-ok', wrong: 'tag-error', skipped: 'tag-muted' } as const
+
+function ReferenceWarning({ item }: { item: QuizItemView }) {
+  if (!item.verificationState || !['review', 'temp_error'].includes(item.verificationState)) return null
+  return (
+    <p className="banner banner-info small">
+      Attenzione: la verifica segnala questa domanda come “{STATE_LABEL[item.verificationState]}”. La risposta di riferimento
+      potrebbe non essere corretta: controllala nel dettaglio della domanda.
+    </p>
+  )
+}
+
+function ItemFeedback({ item }: { item: QuizItemView }) {
+  const nav = useNav()
+  if (item.outcome === null && item.referenceAnswer === null) return null
+  return (
+    <div className={`quiz-feedback${item.outcome ? ` quiz-feedback-${item.outcome}` : ''}`} role="status">
+      {item.outcome && <span className={`tag ${OUTCOME_CLASS[item.outcome]}`}>{OUTCOME_TEXT[item.outcome]}</span>}
+      {item.kind === 'multiple_choice' && item.expected && (
+        <p>
+          Risposta indicata dalla fonte: <strong>{item.expected.join(', ')}</strong>
+          {item.selected.length > 0 && <> · la tua: {item.selected.join(', ')}</>}
+        </p>
+      )}
+      {item.kind === 'open' && item.referenceAnswer !== null && item.answered && (
+        <div>
+          <p className="muted small">Risposta indicata dalla fonte</p>
+          <p className="prewrap">{item.referenceAnswer}</p>
+          {item.openAnswer && (
+            <>
+              <p className="muted small">La tua risposta</p>
+              <p className="prewrap">{item.openAnswer}</p>
+            </>
+          )}
+        </div>
+      )}
+      <ReferenceWarning item={item} />
+      {item.questionId && (
+        <button className="link small" onClick={() => nav({ page: 'question', id: item.questionId! })}>
+          Apri la domanda
+        </button>
+      )}
+    </div>
+  )
+}
+
+function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemView; onView: (v: QuizView) => void }) {
+  const toast = useToast()
+  const [selected, setSelected] = useState<string[]>([])
+  const [text, setText] = useState('')
+  const [revealed, setRevealed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setSelected([])
+    setText('')
+    setRevealed(false)
+  }, [item.id])
+
+  const send = async (answer: QuizAnswerInput) => {
+    setBusy(true)
+    try {
+      onView(await call('quizAnswer', view.session.id, item.id, answer))
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const toggle = (l: string) => setSelected((s) => (s.includes(l) ? s.filter((x) => x !== l) : [...s, l]))
+
+  // Tastiera: una lettera seleziona l'opzione, Invio conferma.
+  useEffect(() => {
+    if (item.answered || item.kind !== 'multiple_choice') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
+      const l = e.key.toUpperCase()
+      if (l.length === 1 && item.options.some((o) => o.letter === l)) {
+        e.preventDefault()
+        toggle(l)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [item.id, item.answered])
+
+  return (
+    <article className="panel quiz-card" aria-labelledby={`q-${item.id}`}>
+      <p className="muted small">
+        Domanda {item.position + 1} di {view.items.length} · {item.kind === 'multiple_choice' ? 'scelta multipla' : 'risposta aperta'}
+      </p>
+      <h2 id={`q-${item.id}`} className="quiz-question prewrap">
+        {item.text}
+      </h2>
+
+      {item.kind === 'multiple_choice' ? (
+        <fieldset className="quiz-options" disabled={item.answered || busy}>
+          <legend className="sr-only">Opzioni</legend>
+          {item.options.map((o) => {
+            const chosen = item.answered ? item.selected.includes(o.letter) : selected.includes(o.letter)
+            const right = item.expected?.includes(o.letter)
+            return (
+              <label
+                key={o.letter}
+                className={`quiz-option${chosen ? ' quiz-option-chosen' : ''}${item.expected ? (right ? ' quiz-option-right' : chosen ? ' quiz-option-wrong' : '') : ''}`}
+              >
+                <input type="checkbox" checked={chosen} onChange={() => toggle(o.letter)} />
+                <span className="quiz-letter">{o.letter}</span>
+                <span className="prewrap">{o.text}</span>
+              </label>
+            )
+          })}
+        </fieldset>
+      ) : (
+        !item.answered && (
+          <div className="field">
+            <label htmlFor={`open-${item.id}`}>La tua risposta (facoltativa)</label>
+            <textarea id={`open-${item.id}`} rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={revealed} />
+          </div>
+        )
+      )}
+
+      {!item.answered && item.kind === 'open' && revealed && (
+        <div className="quiz-feedback">
+          <p className="muted small">Risposta indicata dalla fonte</p>
+          <p className="prewrap">{item.referenceAnswer}</p>
+          <ReferenceWarning item={item} />
+          <p>La tua risposta era corretta?</p>
+          <div className="actions">
+            <button className="btn btn-primary" disabled={busy} onClick={() => void send({ type: 'open', text, selfAssessment: 'correct' })}>
+              Sì, era giusta
+            </button>
+            <button className="btn" disabled={busy} onClick={() => void send({ type: 'open', text, selfAssessment: 'wrong' })}>
+              No, era sbagliata
+            </button>
+          </div>
+        </div>
+      )}
+
+      {item.answered ? (
+        <ItemFeedback item={item} />
+      ) : (
+        <div className="actions">
+          {item.kind === 'multiple_choice' ? (
+            <button className="btn btn-primary" disabled={busy || selected.length === 0} onClick={() => void send({ type: 'choice', selected })}>
+              Conferma
+            </button>
+          ) : (
+            !revealed && (
+              <button className="btn btn-primary" onClick={() => setRevealed(true)}>
+                Mostra la risposta
+              </button>
+            )
+          )}
+          <button className="btn" disabled={busy} onClick={() => void send({ type: 'skip' })}>
+            Salta
+          </button>
+          {item.kind === 'multiple_choice' && <span className="muted small">Puoi usare le lettere della tastiera. Possono esserci più opzioni corrette.</span>}
+        </div>
+      )}
+      {item.answered && view.session.feedback === 'end' && !view.session.finishedAt && item.kind === 'multiple_choice' && (
+        <p className="muted small">Risposta registrata. La correzione arriva alla fine della sessione.</p>
+      )}
+    </article>
+  )
+}
+
+function Results({ view }: { view: QuizView }) {
+  const nav = useNav()
+  const toast = useToast()
+  const s = view.session
+  const graded = s.correct + s.wrong
+  return (
+    <>
+      <section className="panel quiz-result" aria-label="Risultato">
+        <p className="quiz-score">
+          {s.correct} su {s.total}
+        </p>
+        <p className="muted">
+          {s.wrong} sbagliate · {s.skipped} saltate · {pct(s.correct, graded)} delle risposte date
+        </p>
+        <div className="actions">
+          {s.wrong > 0 && (
+            <button
+              className="btn btn-primary"
+              onClick={async () => {
+                try {
+                  const v = await call('quizCreate', { kind: 'review', source: 'wrong', count: 50 })
+                  nav({ page: 'quiz-session', id: v.session.id })
+                } catch (e) {
+                  toast(errorMessage(e), 'error')
+                }
+              }}
+            >
+              Ripassa le sbagliate
+            </button>
+          )}
+          <button className="btn" onClick={() => nav({ page: 'quiz' })}>
+            Torna ai quiz
+          </button>
+        </div>
+      </section>
+      <ol className="quiz-review-list">
+        {view.items.map((i) => (
+          <li key={i.id} className="panel">
+            <p className="prewrap">
+              <strong>{i.position + 1}.</strong> {i.text}
+            </p>
+            {i.kind === 'multiple_choice' && (
+              <ul className="plain-list small">
+                {i.options.map((o) => (
+                  <li key={o.letter} className={i.expected?.includes(o.letter) ? 'quiz-right-text' : i.selected.includes(o.letter) ? 'quiz-wrong-text' : ''}>
+                    {o.letter}. {o.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ItemFeedback item={i} />
+          </li>
+        ))}
+      </ol>
+    </>
+  )
+}
+
+export function QuizSessionPage({ id }: { id: string }) {
+  const nav = useNav()
+  const toast = useToast()
+  const loaded = useLoad(() => call('quizGet', id), [id])
+  const [view, setView] = useState<QuizView | null>(null)
+  const [index, setIndex] = useState<number | null>(null)
+  const [confirmFinish, setConfirmFinish] = useState(false)
+  const v = view ?? loaded.data
+  const firstOpen = useMemo(() => (v ? Math.max(0, v.items.findIndex((i) => !i.answered)) : 0), [v?.session.id])
+  const current = index ?? firstOpen
+  const remaining = v ? v.items.filter((i) => !i.answered).length : 0
+
+  const finish = async () => {
+    try {
+      setView(await call('quizFinish', id))
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title={v?.session.title ?? 'Quiz'}
+        crumbs={[{ label: 'Quiz', onClick: () => nav({ page: 'quiz' }) }]}
+        actions={
+          v &&
+          !v.session.finishedAt && (
+            <button className="btn" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}>
+              Termina
+            </button>
+          )
+        }
+      />
+      <LoadState state={loaded}>
+        {() =>
+          v &&
+          (v.session.finishedAt ? (
+            <Results view={v} />
+          ) : (
+            <>
+              <div className="quiz-progress" aria-label={`Hai risposto a ${v.items.length - remaining} domande su ${v.items.length}`}>
+                <div className="quiz-progress-bar" style={{ width: `${((v.items.length - remaining) / v.items.length) * 100}%` }} />
+              </div>
+              <nav className="quiz-dots" aria-label="Domande della sessione">
+                {v.items.map((i, n) => (
+                  <button
+                    key={i.id}
+                    className={`quiz-dot${n === current ? ' quiz-dot-current' : ''}${i.answered ? ` quiz-dot-${i.outcome ?? 'answered'}` : ''}`}
+                    aria-label={`Domanda ${n + 1}${i.answered ? ', risposta data' : ''}`}
+                    aria-current={n === current ? 'step' : undefined}
+                    onClick={() => setIndex(n)}
+                  >
+                    {n + 1}
+                  </button>
+                ))}
+              </nav>
+              <QuestionCard view={v} item={v.items[current]!} onView={setView} />
+              <div className="actions quiz-nav">
+                <button className="btn" disabled={current === 0} onClick={() => setIndex(current - 1)}>
+                  ← Precedente
+                </button>
+                {current < v.items.length - 1 ? (
+                  <button className={`btn${v.items[current]!.answered ? ' btn-primary' : ''}`} onClick={() => setIndex(current + 1)}>
+                    Successiva →
+                  </button>
+                ) : (
+                  <button className="btn btn-primary" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}>
+                    Vedi i risultati
+                  </button>
+                )}
+              </div>
+            </>
+          ))
+        }
+      </LoadState>
+      <ConfirmDialog
+        open={confirmFinish}
+        title="Terminare la sessione?"
+        confirmLabel="Termina"
+        message={<p>{plural(remaining, 'domanda senza risposta verrà segnata', 'domande senza risposta verranno segnate')} come saltata.</p>}
+        onCancel={() => setConfirmFinish(false)}
+        onConfirm={async () => {
+          setConfirmFinish(false)
+          await finish()
+        }}
+      />
+      {loaded.error && (
+        <p className="muted">
+          <button className="link" onClick={() => nav({ page: 'quiz' })}>
+            Torna ai quiz
+          </button>
+        </p>
+      )}
+    </>
+  )
+}

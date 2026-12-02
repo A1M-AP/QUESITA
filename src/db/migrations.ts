@@ -200,6 +200,45 @@ export const MIGRATIONS: Migration[] = [
         PRIMARY KEY (day, provider_id)
       );
     `
+  },
+  {
+    version: 5,
+    name: 'sessioni quiz e risposte date (con copia della domanda al momento della sessione)',
+    sql: `
+      CREATE TABLE quiz_sessions (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('practice', 'review', 'exam')),
+        -- Correzione subito dopo ogni risposta o solo alla fine.
+        feedback TEXT NOT NULL CHECK (feedback IN ('immediate', 'end')),
+        title TEXT NOT NULL DEFAULT '',
+        settings_json TEXT NOT NULL DEFAULT '{}',
+        total INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX idx_quiz_sessions_created ON quiz_sessions(created_at);
+
+      -- La domanda è copiata nella sessione: modificarla o eliminarla non altera i risultati già registrati.
+      CREATE TABLE quiz_items (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+        question_id TEXT REFERENCES questions(id) ON DELETE SET NULL,
+        paniere_id TEXT REFERENCES panieri(id) ON DELETE SET NULL,
+        position INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('multiple_choice', 'open')),
+        question_text TEXT NOT NULL,
+        options_json TEXT NOT NULL DEFAULT '[]',
+        -- Risposta di riferimento: la risposta originale della fonte al momento della sessione.
+        expected_json TEXT NOT NULL DEFAULT '[]',
+        reference_answer TEXT NOT NULL DEFAULT '',
+        selected_json TEXT,
+        open_answer TEXT,
+        outcome TEXT CHECK (outcome IN ('correct', 'wrong', 'skipped')),
+        answered_at TEXT
+      );
+      CREATE INDEX idx_quiz_items_session ON quiz_items(session_id, position);
+      CREATE INDEX idx_quiz_items_question ON quiz_items(question_id, answered_at);
+    `
   }
 ]
 

@@ -1,14 +1,35 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { AppSettings } from '../../../core/settings'
 import { call, errorMessage } from '../api'
 import { AiSettingsSection } from './ai'
-import { LoadState, PageHeader, Section, formatDateTime, useLoad, useToast } from '../components/ui'
+import { ConfirmDialog, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 
 const MODE_LABEL = {
   'profilo-utente': 'Cartella del profilo utente (predefinita)',
   'portable-accanto-exe': 'Cartella QUESITA-data accanto all’exe (modalità chiavetta)',
   'variabile-ambiente': 'Indicata dalla variabile QUESITA_DATA_DIR'
 } as const
+
+const BACKUP_KIND_LABEL = {
+  automatica: 'Automatica',
+  manuale: 'Manuale',
+  migrazione: 'Prima di un aggiornamento',
+  sicurezza: 'Prima di ripristino o cancellazione',
+  importata: 'Importata da file'
+} as const
+
+type Confirm = { title: string; message: ReactNode; confirmLabel: string; danger?: boolean; run: () => Promise<void> }
+
+const CLEAR_ITEMS = [
+  {
+    what: 'verifications',
+    label: 'Cronologia delle verifiche',
+    text: 'Elimina gli esiti delle verifiche (anche le conferme manuali). Le domande restano e tornano “da verificare”.'
+  },
+  { what: 'quiz', label: 'Sessioni e progressi dei quiz', text: 'Elimina tutte le sessioni di quiz e i progressi calcolati da esse.' },
+  { what: 'aiUsage', label: 'Statistiche d’uso dell’AI', text: 'Azzera il conteggio di richieste e token (anche quello del limite di oggi).' },
+  { what: 'archive', label: 'File importati archiviati', text: 'Elimina le copie dei PDF e CSV conservate al momento dell’importazione.' }
+] as const
 
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -21,6 +42,39 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
   const settings = useLoad(() => call('getSettings'), [])
   const backups = useLoad(() => call('listBackups'), [])
   const [busy, setBusy] = useState(false)
+  const [confirm, setConfirm] = useState<Confirm | null>(null)
+
+  const askRestore = (c: { name: string; questions: number; panieri: number; schemaVersion: number }) =>
+    setConfirm({
+      title: 'Ripristinare questa copia?',
+      confirmLabel: 'Ripristina e riavvia',
+      danger: true,
+      message: (
+        <>
+          <p>
+            La copia <code>{c.name}</code> contiene {plural(c.questions, 'domanda', 'domande')} in{' '}
+            {plural(c.panieri, 'paniere', 'panieri')} (schema v{c.schemaVersion}).
+          </p>
+          <p>
+            I dati attuali verranno sostituiti. Prima del ripristino QUESITA salva comunque una copia dello stato attuale, che
+            troverai in questo elenco. L’app si riavvierà.
+          </p>
+        </>
+      ),
+      run: async () => {
+        await call('backupRestore', c.name)
+      }
+    })
+
+  const inspectAndAsk = async (name: string) => {
+    try {
+      const c = await call('backupInspect', name)
+      if (!c.ok) toast(c.problem ?? 'Copia non utilizzabile', 'error')
+      else askRestore(c)
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    }
+  }
 
   const update = async (patch: Partial<AppSettings>) => {
     try {
@@ -83,6 +137,21 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                   QUESITA {i.version} · schema dati v{i.schemaVersion}
                 </dd>
               </dl>
+              {i.lastOperation && (
+                <p className={`banner ${i.lastOperation.error ? 'banner-error' : 'banner-info'}`} role="status">
+                  {i.lastOperation.error
+                    ? `L’operazione non è riuscita: ${i.lastOperation.error}. I dati precedenti non sono stati modificati.`
+                    : i.lastOperation.action === 'restore'
+                      ? 'Copia ripristinata.'
+                      : 'Tutti i dati sono stati cancellati.'}
+                  {i.lastOperation.safetyBackup && (
+                    <>
+                      {' '}
+                      Lo stato precedente è salvato in <code>{i.lastOperation.safetyBackup}</code>.
+                    </>
+                  )}
+                </p>
+              )}
               {i.preMigrationBackup && (
                 <p className="banner banner-info">
                   I dati sono stati aggiornati al nuovo schema. Copia precedente salvata in <code>{i.preMigrationBackup}</code>.
@@ -145,8 +214,28 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
       >
         <p className="muted">
           QUESITA crea una copia automatica al primo avvio di ogni giorno e prima di ogni aggiornamento dello schema dati.
-          Per ripristinare una copia segui la procedura nel README (sezione “Ripristino”).
+          Puoi ripristinare una copia da questo elenco o da un file esterno: prima di sostituire i dati QUESITA salva sempre una copia
+          dello stato attuale.
         </p>
+        <div className="actions">
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={async () => {
+              try {
+                const c = await call('backupImportFile')
+                if (!c) return
+                backups.reload()
+                if (!c.ok) toast(c.problem ?? 'Copia non utilizzabile', 'error')
+                else askRestore(c)
+              } catch (e) {
+                toast(errorMessage(e), 'error')
+              }
+            }}
+          >
+            Ripristina da file…
+          </button>
+        </div>
         <LoadState state={settings}>
           {(s) => (
             <div className="field field-inline">
@@ -177,6 +266,9 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                     <th scope="col">Tipo</th>
                     <th scope="col">Data</th>
                     <th scope="col">Dimensione</th>
+                    <th scope="col">
+                      <span className="sr-only">Azioni</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -185,9 +277,14 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                       <td>
                         <code>{b.name}</code>
                       </td>
-                      <td>{b.kind}</td>
+                      <td>{BACKUP_KIND_LABEL[b.kind]}</td>
                       <td>{formatDateTime(b.createdAt)}</td>
                       <td>{formatSize(b.sizeBytes)}</td>
+                      <td>
+                        <button className="btn btn-small" onClick={() => void inspectAndAsk(b.name)}>
+                          Ripristina
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -198,6 +295,86 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
       </Section>
 
       <AiSettingsSection />
+
+      <Section title="Cancella dati">
+        <p className="muted">Ogni cancellazione chiede conferma. Corsi, panieri e domande restano, salvo “Elimina tutti i dati”.</p>
+        <ul className="plain-list clear-list">
+          {CLEAR_ITEMS.map((c) => (
+            <li key={c.what}>
+              <div>
+                <strong>{c.label}</strong>
+                <p className="muted small">{c.text}</p>
+              </div>
+              <button
+                className="btn"
+                onClick={() =>
+                  setConfirm({
+                    title: `Cancellare: ${c.label.toLowerCase()}?`,
+                    message: <p>{c.text} L’operazione non si può annullare.</p>,
+                    confirmLabel: 'Cancella',
+                    danger: true,
+                    run: async () => {
+                      await call('dataClear', c.what)
+                      toast('Dati cancellati')
+                      info.reload()
+                    }
+                  })
+                }
+              >
+                Cancella…
+              </button>
+            </li>
+          ))}
+          <li>
+            <div>
+              <strong>Elimina tutti i dati</strong>
+              <p className="muted small">
+                Cancella database, chiavi salvate e file archiviati, poi riavvia QUESITA vuota. Le copie di sicurezza restano, e prima
+                viene salvata una copia dello stato attuale.
+              </p>
+            </div>
+            <button
+              className="btn btn-danger"
+              onClick={() =>
+                setConfirm({
+                  title: 'Eliminare tutti i dati?',
+                  message: (
+                    <p>
+                      Corsi, panieri, domande, verifiche, quiz, chiavi API e file archiviati verranno eliminati. Resterà una copia di
+                      sicurezza del database nella cartella dei backup. L’app si riavvierà.
+                    </p>
+                  ),
+                  confirmLabel: 'Elimina tutto e riavvia',
+                  danger: true,
+                  run: async () => {
+                    await call('dataDeleteAll')
+                  }
+                })
+              }
+            >
+              Elimina tutti i dati…
+            </button>
+          </li>
+        </ul>
+      </Section>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm?.title ?? ''}
+        message={confirm?.message ?? null}
+        confirmLabel={confirm?.confirmLabel ?? 'Conferma'}
+        danger={confirm?.danger}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          try {
+            await confirm?.run()
+          } catch (e) {
+            toast(errorMessage(e), 'error')
+          } finally {
+            setConfirm(null)
+          }
+        }}
+      />
     </>
   )
 }

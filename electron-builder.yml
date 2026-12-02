@@ -12,6 +12,10 @@ win:
   target:
     - target: portable
       arch: [x64]
-  artifactName: QUESITA-${version}-portable.exe
+    # Versione da estrarre in una cartella: si avvia più in fretta perché non si scompatta a ogni avvio.
+    - target: zip
+      arch: [x64]
+  artifactName: QUESITA-${version}-win.${ext}
 portable:
+  artifactName: QUESITA-${version}-portable.exe
   requestExecutionLevel: user

@@ -24,6 +24,8 @@ describe('cartella dati', () => {
     const p = resolveDataPaths({ env, appDataDir: '/x' })
     expect(p.mode).toBe('portable-accanto-exe')
     expect(p.root).toBe(join(t.dir, 'QUESITA-data'))
+    // Versione zip: stessa regola con la cartella dell'exe.
+    expect(resolveDataPaths({ env: {}, appDataDir: '/x', exeDir: t.dir }).mode).toBe('portable-accanto-exe')
   })
 
   it('la variabile QUESITA_DATA_DIR ha la precedenza', () => {

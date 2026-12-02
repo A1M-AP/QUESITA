@@ -8,12 +8,14 @@ import { QuestionDetailPage, QuestionEditorPage, QuestionsPage } from './pages/q
 import { SettingsPage } from './pages/settings'
 import { ImportPage, ImportReviewPage } from './pages/import'
 import { VerificationPage } from './pages/verification'
+import { QuizHomePage, QuizSessionPage } from './pages/quiz'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 
 const NAV_ITEMS: Array<{ label: string; route: Route; match: Route['page'][] }> = [
   { label: 'Dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
   { label: 'Corsi', route: { page: 'courses' }, match: ['courses', 'course', 'subject', 'paniere', 'new-question'] },
   { label: 'Domande', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
+  { label: 'Quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] },
   { label: 'Importa', route: { page: 'import' }, match: ['import', 'import-review'] },
   { label: 'Verifiche', route: { page: 'verification' }, match: ['verification'] },
   { label: 'Impostazioni', route: { page: 'settings' }, match: ['settings'] }
@@ -103,6 +105,10 @@ function Page({ route }: { route: Route }) {
       return <ImportReviewPage key={route.batchId} batchId={route.batchId} />
     case 'verification':
       return <VerificationPage />
+    case 'quiz':
+      return <QuizHomePage />
+    case 'quiz-session':
+      return <QuizSessionPage key={route.id} id={route.id} />
     case 'settings':
       return <SettingsPage onThemeChange={applyTheme} />
   }

@@ -20,16 +20,18 @@ export const PORTABLE_DATA_FOLDER = 'QUESITA-data'
 /**
  * Sceglie la cartella dati, in quest'ordine:
  * 1. variabile d'ambiente QUESITA_DATA_DIR (sviluppo, test, configurazioni avanzate);
- * 2. cartella "QUESITA-data" accanto all'exe portable, se esiste (modalità chiavetta USB);
+ * 2. cartella "QUESITA-data" accanto all'exe (portable o versione zip), se esiste (modalità chiavetta USB);
  * 3. %APPDATA%\QUESITA (predefinita).
  */
 export function resolveDataPaths(opts: {
   env: NodeJS.ProcessEnv
   appDataDir: string
+  /** Cartella dell'exe nella versione zip (non portable); assente in sviluppo. */
+  exeDir?: string
 }): DataPaths {
   let root: string
   let mode: DataPaths['mode']
-  const portableDir = opts.env.PORTABLE_EXECUTABLE_DIR
+  const portableDir = opts.env.PORTABLE_EXECUTABLE_DIR ?? opts.exeDir
   if (opts.env.QUESITA_DATA_DIR) {
     root = opts.env.QUESITA_DATA_DIR
     mode = 'variabile-ambiente'

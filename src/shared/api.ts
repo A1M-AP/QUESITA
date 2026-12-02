@@ -12,6 +12,8 @@ import type { CandidateEdit } from '../core/import/service'
 import type { QuestionVerificationView } from '../core/verification/service'
 import type { ManualReviewInput, QueueSummary } from '../core/verification/types'
 import type { AiSettingsService } from '../core/ai/settingsService'
+import type { AppliedOperation, BackupCheck } from '../db/restore'
+import type { NewQuizInput, QuizAnswerInput, QuizProgress, QuizSession, QuizSource, QuizView } from '../core/quiz/types'
 import type { AiMode, ProviderKind } from '../core/settings'
 
 export type AiStatus = Awaited<ReturnType<AiSettingsService['status']>>
@@ -45,6 +47,8 @@ export interface AppInfo {
   /** Copia creata prima dell'ultima migrazione, se avvenuta in questo avvio. */
   preMigrationBackup: string | null
   platform: string
+  /** Ripristino o cancellazione applicati in questo avvio. */
+  lastOperation: AppliedOperation | null
 }
 
 export interface AppMethods {
@@ -91,6 +95,26 @@ export interface AppMethods {
   aiTestProvider(id: string): Promise<{ ok: boolean; message: string; model: string }>
   /** Servizi AI locali rilevati su questo computer e modelli installati. */
   aiDiscoverLocal(): Promise<Array<{ name: string; baseUrl: string; reachable: boolean; models: string[] }>>
+  quizCreate(input: NewQuizInput): QuizView
+  quizGet(sessionId: string): QuizView
+  quizAnswer(sessionId: string, itemId: string, answer: QuizAnswerInput): QuizView
+  quizFinish(sessionId: string): QuizView
+  quizList(limit?: number): QuizSession[]
+  quizDelete(sessionId: string): void
+  quizProgress(): QuizProgress
+  quizSourceCounts(paniereIds: string[]): Record<QuizSource, number>
+
+  /** Controlla una copia della cartella dei backup (per nome file). */
+  backupInspect(name: string): BackupCheck & { name: string }
+  /** Sceglie una copia esterna, la controlla e la copia nella cartella dei backup. null se annullato. */
+  backupImportFile(): Promise<(BackupCheck & { name: string }) | null>
+  /** Programma il ripristino della copia indicata e riavvia l'app. */
+  backupRestore(name: string): void
+  /** Cancella una categoria di dati locali. */
+  dataClear(what: 'verifications' | 'quiz' | 'aiUsage' | 'archive'): void
+  /** Programma la cancellazione di tutti i dati (con copia di sicurezza) e riavvia l'app. */
+  dataDeleteAll(): void
+
   /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
 }
