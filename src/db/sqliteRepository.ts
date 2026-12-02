@@ -1,0 +1,494 @@
+/**
+ * Adattatore SQLite della porta QuesitaRepository.
+ */
+import { randomUUID } from 'node:crypto'
+import type {
+  Course,
+  DashboardSummary,
+  DeleteImpact,
+  Exam,
+  Id,
+  Paniere,
+  Question,
+  QuestionKind,
+  QuestionListItem,
+  QuestionOption,
+  QuestionOrigin,
+  Subject,
+  ValidQuestionInput
+} from '../core/model'
+import type {
+  QuesitaRepository,
+  ValidCourse,
+  ValidExam,
+  ValidPaniere,
+  ValidQuestionFilter,
+  ValidSubject
+} from '../core/repository'
+import { transaction, type Db } from './database'
+
+type Row = Record<string, unknown>
+
+const str = (v: unknown): string => (v === null || v === undefined ? '' : String(v))
+const num = (v: unknown): number => Number(v ?? 0)
+
+const toCourse = (r: Row): Course => ({
+  id: str(r.id),
+  name: str(r.name),
+  description: str(r.description),
+  createdAt: str(r.created_at),
+  updatedAt: str(r.updated_at)
+})
+
+const toSubject = (r: Row): Subject => ({
+  id: str(r.id),
+  courseId: str(r.course_id),
+  name: str(r.name),
+  description: str(r.description),
+  createdAt: str(r.created_at),
+  updatedAt: str(r.updated_at)
+})
+
+const toExam = (r: Row): Exam => ({
+  id: str(r.id),
+  subjectId: str(r.subject_id),
+  name: str(r.name),
+  date: r.exam_date === null || r.exam_date === undefined ? null : str(r.exam_date),
+  notes: str(r.notes),
+  createdAt: str(r.created_at),
+  updatedAt: str(r.updated_at)
+})
+
+const toPaniere = (r: Row): Paniere => ({
+  id: str(r.id),
+  subjectId: str(r.subject_id),
+  name: str(r.name),
+  description: str(r.description),
+  createdAt: str(r.created_at),
+  updatedAt: str(r.updated_at)
+})
+
+const toOption = (r: Row): QuestionOption => ({
+  id: str(r.id),
+  questionId: str(r.question_id),
+  position: num(r.position),
+  text: str(r.text),
+  isOriginalCorrect: num(r.is_original_correct) === 1
+})
+
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`)
+}
+
+export class SqliteRepository implements QuesitaRepository {
+  constructor(
+    private readonly db: Db,
+    private readonly now: () => string = () => new Date().toISOString(),
+    private readonly newId: () => Id = randomUUID
+  ) {}
+
+  private all(sql: string, ...params: Array<string | number | null>): Row[] {
+    return this.db.prepare(sql).all(...params) as Row[]
+  }
+
+  private one(sql: string, ...params: Array<string | number | null>): Row | null {
+    return (this.db.prepare(sql).get(...params) as Row | undefined) ?? null
+  }
+
+  private run(sql: string, ...params: Array<string | number | null>): number {
+    return Number(this.db.prepare(sql).run(...params).changes)
+  }
+
+  private count(sql: string, ...params: Array<string | number | null>): number {
+    return num(this.one(sql, ...params)?.n)
+  }
+
+  // ----- Corsi --------------------------------------------------------------
+
+  listCourses(): Course[] {
+    return this.all('SELECT * FROM courses ORDER BY name COLLATE NOCASE').map(toCourse)
+  }
+
+  getCourse(id: Id): Course | null {
+    const r = this.one('SELECT * FROM courses WHERE id = ?', id)
+    return r ? toCourse(r) : null
+  }
+
+  createCourse(input: ValidCourse): Course {
+    const id = this.newId()
+    const now = this.now()
+    this.run(
+      'INSERT INTO courses (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      id,
+      input.name,
+      input.description,
+      now,
+      now
+    )
+    return this.getCourse(id)!
+  }
+
+  updateCourse(id: Id, input: ValidCourse): Course | null {
+    const changed = this.run(
+      'UPDATE courses SET name = ?, description = ?, updated_at = ? WHERE id = ?',
+      input.name,
+      input.description,
+      this.now(),
+      id
+    )
+    return changed ? this.getCourse(id) : null
+  }
+
+  deleteCourse(id: Id): boolean {
+    return this.run('DELETE FROM courses WHERE id = ?', id) > 0
+  }
+
+  courseDeleteImpact(id: Id): DeleteImpact {
+    return {
+      subjects: this.count('SELECT COUNT(*) n FROM subjects WHERE course_id = ?', id),
+      exams: this.count(
+        'SELECT COUNT(*) n FROM exams e JOIN subjects s ON s.id = e.subject_id WHERE s.course_id = ?',
+        id
+      ),
+      panieri: this.count(
+        'SELECT COUNT(*) n FROM panieri p JOIN subjects s ON s.id = p.subject_id WHERE s.course_id = ?',
+        id
+      ),
+      questions: this.count(
+        `SELECT COUNT(*) n FROM questions q JOIN panieri p ON p.id = q.paniere_id
+         JOIN subjects s ON s.id = p.subject_id WHERE s.course_id = ?`,
+        id
+      )
+    }
+  }
+
+  // ----- Materie ------------------------------------------------------------
+
+  listSubjects(courseId: Id): Subject[] {
+    return this.all('SELECT * FROM subjects WHERE course_id = ? ORDER BY name COLLATE NOCASE', courseId).map(
+      toSubject
+    )
+  }
+
+  getSubject(id: Id): Subject | null {
+    const r = this.one('SELECT * FROM subjects WHERE id = ?', id)
+    return r ? toSubject(r) : null
+  }
+
+  createSubject(input: ValidSubject): Subject {
+    const id = this.newId()
+    const now = this.now()
+    this.run(
+      'INSERT INTO subjects (id, course_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      id,
+      input.courseId,
+      input.name,
+      input.description,
+      now,
+      now
+    )
+    return this.getSubject(id)!
+  }
+
+  updateSubject(id: Id, input: ValidSubject): Subject | null {
+    const changed = this.run(
+      'UPDATE subjects SET course_id = ?, name = ?, description = ?, updated_at = ? WHERE id = ?',
+      input.courseId,
+      input.name,
+      input.description,
+      this.now(),
+      id
+    )
+    return changed ? this.getSubject(id) : null
+  }
+
+  deleteSubject(id: Id): boolean {
+    return this.run('DELETE FROM subjects WHERE id = ?', id) > 0
+  }
+
+  subjectDeleteImpact(id: Id): DeleteImpact {
+    return {
+      subjects: 0,
+      exams: this.count('SELECT COUNT(*) n FROM exams WHERE subject_id = ?', id),
+      panieri: this.count('SELECT COUNT(*) n FROM panieri WHERE subject_id = ?', id),
+      questions: this.count(
+        'SELECT COUNT(*) n FROM questions q JOIN panieri p ON p.id = q.paniere_id WHERE p.subject_id = ?',
+        id
+      )
+    }
+  }
+
+  // ----- Esami --------------------------------------------------------------
+
+  listExams(subjectId: Id): Exam[] {
+    return this.all(
+      `SELECT * FROM exams WHERE subject_id = ?
+       ORDER BY exam_date IS NULL, exam_date, name COLLATE NOCASE`,
+      subjectId
+    ).map(toExam)
+  }
+
+  private getExam(id: Id): Exam | null {
+    const r = this.one('SELECT * FROM exams WHERE id = ?', id)
+    return r ? toExam(r) : null
+  }
+
+  createExam(input: ValidExam): Exam {
+    const id = this.newId()
+    const now = this.now()
+    this.run(
+      `INSERT INTO exams (id, subject_id, name, exam_date, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      input.subjectId,
+      input.name,
+      input.date,
+      input.notes,
+      now,
+      now
+    )
+    return this.getExam(id)!
+  }
+
+  updateExam(id: Id, input: ValidExam): Exam | null {
+    const changed = this.run(
+      'UPDATE exams SET subject_id = ?, name = ?, exam_date = ?, notes = ?, updated_at = ? WHERE id = ?',
+      input.subjectId,
+      input.name,
+      input.date,
+      input.notes,
+      this.now(),
+      id
+    )
+    return changed ? this.getExam(id) : null
+  }
+
+  deleteExam(id: Id): boolean {
+    return this.run('DELETE FROM exams WHERE id = ?', id) > 0
+  }
+
+  // ----- Panieri ------------------------------------------------------------
+
+  listPanieri(subjectId: Id): Array<Paniere & { questionCount: number }> {
+    return this.all(
+      `SELECT p.*, (SELECT COUNT(*) FROM questions q WHERE q.paniere_id = p.id) AS question_count
+       FROM panieri p WHERE p.subject_id = ? ORDER BY p.name COLLATE NOCASE`,
+      subjectId
+    ).map((r) => ({ ...toPaniere(r), questionCount: num(r.question_count) }))
+  }
+
+  getPaniere(id: Id): Paniere | null {
+    const r = this.one('SELECT * FROM panieri WHERE id = ?', id)
+    return r ? toPaniere(r) : null
+  }
+
+  createPaniere(input: ValidPaniere): Paniere {
+    const id = this.newId()
+    const now = this.now()
+    this.run(
+      'INSERT INTO panieri (id, subject_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      id,
+      input.subjectId,
+      input.name,
+      input.description,
+      now,
+      now
+    )
+    return this.getPaniere(id)!
+  }
+
+  updatePaniere(id: Id, input: ValidPaniere): Paniere | null {
+    const changed = this.run(
+      'UPDATE panieri SET subject_id = ?, name = ?, description = ?, updated_at = ? WHERE id = ?',
+      input.subjectId,
+      input.name,
+      input.description,
+      this.now(),
+      id
+    )
+    return changed ? this.getPaniere(id) : null
+  }
+
+  deletePaniere(id: Id): boolean {
+    return this.run('DELETE FROM panieri WHERE id = ?', id) > 0
+  }
+
+  paniereDeleteImpact(id: Id): DeleteImpact {
+    return {
+      subjects: 0,
+      exams: 0,
+      panieri: 0,
+      questions: this.count('SELECT COUNT(*) n FROM questions WHERE paniere_id = ?', id)
+    }
+  }
+
+  // ----- Domande ------------------------------------------------------------
+
+  listQuestions(filter: ValidQuestionFilter): QuestionListItem[] {
+    const where: string[] = []
+    const params: Array<string | number> = []
+    if (filter.paniereId) {
+      where.push('q.paniere_id = ?')
+      params.push(filter.paniereId)
+    }
+    if (filter.subjectId) {
+      where.push('p.subject_id = ?')
+      params.push(filter.subjectId)
+    }
+    if (filter.courseId) {
+      where.push('s.course_id = ?')
+      params.push(filter.courseId)
+    }
+    if (filter.kind) {
+      where.push('q.kind = ?')
+      params.push(filter.kind)
+    }
+    if (filter.search) {
+      const like = `%${escapeLike(filter.search)}%`
+      where.push(
+        `(q.text LIKE ? ESCAPE '\\' OR q.original_answer_text LIKE ? ESCAPE '\\' OR EXISTS (
+          SELECT 1 FROM question_options o WHERE o.question_id = q.id AND o.text LIKE ? ESCAPE '\\'))`
+      )
+      params.push(like, like, like)
+    }
+    const sql = `
+      SELECT q.id, q.paniere_id, q.kind, q.text, q.original_answer_text, q.updated_at,
+             p.name AS paniere_name, s.name AS subject_name, c.name AS course_name,
+             (SELECT COUNT(*) FROM question_options o WHERE o.question_id = q.id) AS option_count,
+             (SELECT COUNT(*) FROM question_options o WHERE o.question_id = q.id AND o.is_original_correct = 1)
+               AS correct_count
+      FROM questions q
+      JOIN panieri p ON p.id = q.paniere_id
+      JOIN subjects s ON s.id = p.subject_id
+      JOIN courses c ON c.id = s.course_id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY q.updated_at DESC
+      LIMIT ?`
+    return this.all(sql, ...params, filter.limit).map((r) => ({
+      id: str(r.id),
+      paniereId: str(r.paniere_id),
+      paniereName: str(r.paniere_name),
+      subjectName: str(r.subject_name),
+      courseName: str(r.course_name),
+      kind: str(r.kind) as QuestionKind,
+      text: str(r.text),
+      optionCount: num(r.option_count),
+      hasOriginalAnswer:
+        str(r.kind) === 'open' ? str(r.original_answer_text) !== '' : num(r.correct_count) > 0,
+      updatedAt: str(r.updated_at)
+    }))
+  }
+
+  getQuestion(id: Id): Question | null {
+    const r = this.one('SELECT * FROM questions WHERE id = ?', id)
+    if (!r) return null
+    const options = this.all(
+      'SELECT * FROM question_options WHERE question_id = ? ORDER BY position',
+      id
+    ).map(toOption)
+    return {
+      id: str(r.id),
+      paniereId: str(r.paniere_id),
+      kind: str(r.kind) as QuestionKind,
+      text: str(r.text),
+      originalAnswerText: str(r.original_answer_text),
+      notes: str(r.notes),
+      origin: str(r.origin) as QuestionOrigin,
+      options,
+      createdAt: str(r.created_at),
+      updatedAt: str(r.updated_at)
+    }
+  }
+
+  private writeOptions(questionId: Id, input: ValidQuestionInput): void {
+    this.run('DELETE FROM question_options WHERE question_id = ?', questionId)
+    input.options.forEach((o, position) => {
+      this.run(
+        `INSERT INTO question_options (id, question_id, position, text, is_original_correct)
+         VALUES (?, ?, ?, ?, ?)`,
+        this.newId(),
+        questionId,
+        position,
+        o.text,
+        o.isOriginalCorrect ? 1 : 0
+      )
+    })
+  }
+
+  createQuestion(input: ValidQuestionInput): Question {
+    const id = this.newId()
+    const now = this.now()
+    transaction(this.db, () => {
+      this.run(
+        `INSERT INTO questions (id, paniere_id, kind, text, original_answer_text, notes, origin, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?)`,
+        id,
+        input.paniereId,
+        input.kind,
+        input.text,
+        input.originalAnswerText,
+        input.notes,
+        now,
+        now
+      )
+      this.writeOptions(id, input)
+    })
+    return this.getQuestion(id)!
+  }
+
+  updateQuestion(id: Id, input: ValidQuestionInput): Question | null {
+    const changed = transaction(this.db, () => {
+      const n = this.run(
+        `UPDATE questions SET paniere_id = ?, kind = ?, text = ?, original_answer_text = ?, notes = ?, updated_at = ?
+         WHERE id = ?`,
+        input.paniereId,
+        input.kind,
+        input.text,
+        input.originalAnswerText,
+        input.notes,
+        this.now(),
+        id
+      )
+      if (n > 0) this.writeOptions(id, input)
+      return n
+    })
+    return changed ? this.getQuestion(id) : null
+  }
+
+  deleteQuestion(id: Id): boolean {
+    return this.run('DELETE FROM questions WHERE id = ?', id) > 0
+  }
+
+  // ----- Dashboard ----------------------------------------------------------
+
+  dashboard(today: string): DashboardSummary {
+    const n = (table: string) => this.count(`SELECT COUNT(*) n FROM ${table}`)
+    return {
+      counts: {
+        courses: n('courses'),
+        subjects: n('subjects'),
+        panieri: n('panieri'),
+        questions: n('questions'),
+        exams: n('exams')
+      },
+      recentPanieri: this.all(
+        `SELECT p.*, s.name AS subject_name, c.name AS course_name,
+                (SELECT COUNT(*) FROM questions q WHERE q.paniere_id = p.id) AS question_count,
+                MAX(p.updated_at, COALESCE((SELECT MAX(q.updated_at) FROM questions q WHERE q.paniere_id = p.id), ''))
+                  AS last_activity
+         FROM panieri p JOIN subjects s ON s.id = p.subject_id JOIN courses c ON c.id = s.course_id
+         ORDER BY last_activity DESC LIMIT 6`
+      ).map((r) => ({
+        ...toPaniere(r),
+        subjectName: str(r.subject_name),
+        courseName: str(r.course_name),
+        questionCount: num(r.question_count)
+      })),
+      upcomingExams: this.all(
+        `SELECT e.*, s.name AS subject_name FROM exams e JOIN subjects s ON s.id = e.subject_id
+         WHERE e.exam_date >= ? ORDER BY e.exam_date LIMIT 5`,
+        today
+      ).map((r) => ({ ...toExam(r), subjectName: str(r.subject_name) }))
+    }
+  }
+}

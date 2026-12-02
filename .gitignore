@@ -1,0 +1,12 @@
+node_modules/
+out/
+release/
+dist/
+*.log
+.env
+.env.*
+# dati utente locali: non devono mai finire nel repository
+QUESITA-data/
+*.sqlite
+*.sqlite-*
+*.db

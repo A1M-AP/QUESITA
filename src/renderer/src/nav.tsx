@@ -1,0 +1,16 @@
+import { createContext, useContext } from 'react'
+
+export type Route =
+  | { page: 'dashboard' }
+  | { page: 'courses' }
+  | { page: 'course'; id: string }
+  | { page: 'subject'; id: string }
+  | { page: 'paniere'; id: string }
+  | { page: 'questions' }
+  | { page: 'question'; id: string }
+  | { page: 'edit-question'; id: string }
+  | { page: 'new-question'; paniereId: string }
+  | { page: 'settings' }
+
+export const NavContext = createContext<(r: Route) => void>(() => {})
+export const useNav = () => useContext(NavContext)
