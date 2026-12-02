@@ -4,6 +4,7 @@
  * Questo modulo non dipende da Electron, dal database o dall'interfaccia:
  * potrà essere riusato così com'è da un futuro backend SaaS.
  */
+import { VERIFICATION_STATES, type VerificationState } from './verification/types'
 import { z } from 'zod'
 
 export type Id = string
@@ -78,6 +79,8 @@ export interface Question extends Tracked {
   options: QuestionOption[]
   /** Dati di provenienza per le domande importate da file. */
   importInfo: QuestionImportInfo | null
+  /** Stato di verifica corrente (il dettaglio è nel servizio di verifica). */
+  verificationState: VerificationState
 }
 
 export interface QuestionImportInfo {
@@ -103,6 +106,7 @@ export interface QuestionListItem {
   optionCount: number
   hasOriginalAnswer: boolean
   updatedAt: Timestamp
+  verificationState: VerificationState
 }
 
 export interface DashboardSummary {
@@ -213,6 +217,7 @@ export const questionFilter = z.object({
   subjectId: id.optional(),
   paniereId: id.optional(),
   kind: z.enum(QUESTION_KINDS).optional(),
+  verificationState: z.enum(VERIFICATION_STATES).optional(),
   limit: z.number().int().min(1).max(1000).default(200)
 })
 export type QuestionFilter = z.input<typeof questionFilter>

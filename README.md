@@ -3,9 +3,9 @@
 **Preparati. Esercitati. Supera.**
 
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
-risposte e, nelle prossime versioni, verificarle ed esercitarsi con quiz e simulazioni d'esame.
+risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz e simulazioni d'esame.
 
-> Stato: **Milestone 2** (versione 0.2.0). Questo README descrive solo ciò che è realmente implementato.
+> Stato: **Milestone 3** (versione 0.3.0). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -18,8 +18,8 @@ risposte e, nelle prossime versioni, verificarle ed esercitarsi con quiz e simul
   non indica una risposta, la domanda resta salvabile e viene segnalata come "Non indicata".
 - Elenco delle domande con ricerca nel testo, nelle opzioni e nelle risposte, e filtri per corso, materia,
   paniere e tipo.
-- Dettaglio della domanda con risposta originale, un riquadro "Verifica" che dichiara esplicitamente che
-  la verifica non è ancora disponibile e, per le domande importate, la provenienza (file, pagina, lezione,
+- Dettaglio della domanda con risposta originale, riquadro "Verifica" (stato, esito, spiegazione, fonti,
+  storico, revisione manuale) e, per le domande importate, la provenienza (file, pagina, lezione,
   numero, affidabilità della lettura e risposta trovata nel documento).
 - Dashboard con conteggi reali, panieri recenti e prossimi esami.
 - Impostazioni: tema (sistema, chiaro, scuro), cartella dati, copie di sicurezza manuali e automatiche,
@@ -75,9 +75,38 @@ Limiti attuali:
 - Il contenuto dei file è trattato solo come dato: eventuali istruzioni scritte nei documenti non vengono
   eseguite.
 
+## Verifica delle risposte
+
+Ogni domanda nuova, importata o modificata entra **in automatico** in una coda di verifica, eseguita in
+sottofondo senza bloccare l'app. La verifica è sempre separata dalla risposta originale, che non viene mai
+modificata: esito, eventuale risposta suggerita, spiegazione, fonti e revisioni dell'utente sono salvati a parte.
+
+- **Stati**: in attesa, in elaborazione, verificata, verifica parziale, da rivedere, non verificabile, errore
+  temporaneo. **Esiti**: confermata, probabilmente corretta, probabilmente errata, ambigua, non verificabile.
+- **Coda affidabile**: un solo lavoro attivo per domanda; se la domanda non è cambiata non viene verificata di
+  nuovo (salvo richiesta esplicita); se l'app si chiude durante una verifica, il lavoro riprende al riavvio;
+  gli errori temporanei vengono ritentati fino a 3 volte con attese crescenti, poi restano in "errore
+  temporaneo" e si possono riprovare. La coda si può mettere in pausa o svuotare dalla pagina **Verifiche**.
+- **Senza AI (situazione attuale)**: nessun provider AI è ancora integrato (arriveranno con la Milestone 4).
+  I controlli locali **non confrontano la risposta con fonti** e quindi non dichiarano mai una domanda
+  "verificata": la segnalano come "non verificabile" oppure "da rivedere" se manca la risposta, se il documento
+  la indica come incerta ("DA VERIFICARE", chiave con `*`), se durante l'importazione c'erano risposte in
+  conflitto, opzioni duplicate o più opzioni marcate.
+- **Revisione manuale**: dal dettaglio della domanda puoi registrare esito, spiegazione, fonti consultate
+  (libro, dispensa, norma, pagina web, appunti), una risposta suggerita e se l'esito dipende da contenuti che
+  cambiano nel tempo. Un esito diverso da "non verificabile" va motivato con una spiegazione o una fonte.
+- **Storico**: ogni verifica conserva data, modalità (senza AI, locale, cloud, manuale), provider ed esito. Se
+  la domanda cambia dopo l'ultima verifica, il dettaglio lo segnala.
+- **Regole per i futuri provider**: l'output di un verificatore viene validato prima del salvataggio; un esito
+  "verificata" senza fonti viene rifiutato; i verificatori non disponibili vengono saltati in ordine di
+  preferenza. Nessuna fonte o citazione viene generata dall'app.
+
+Le domande importate con versioni precedenti alla 0.3.0 vengono accodate al primo avvio; le segnalazioni
+dell'importazione (es. "DA VERIFICARE") sono disponibili solo per le domande importate dalla 0.3.0 in poi.
+
 ## Non ancora disponibile
 
-Verifica automatica, provider AI cloud e locali, quiz, ripasso e statistiche
+Provider AI cloud e locali, quiz, ripasso e statistiche
 arrivano nelle milestone successive (vedi [Roadmap](#roadmap)). L'interfaccia non mostra pulsanti
 per queste funzioni.
 
@@ -108,7 +137,7 @@ Comandi utili:
 
 ## Versione portable per Windows
 
-`npm run dist:win` produce `release\QUESITA-0.2.0-portable.exe`: un solo file, avviabile senza
+`npm run dist:win` produce `release\QUESITA-0.3.0-portable.exe`: un solo file, avviabile senza
 installazione e senza diritti di amministratore. Al primo avvio Windows SmartScreen può mostrare un
 avviso perché l'exe non è firmato digitalmente: scegli "Ulteriori informazioni" e poi "Esegui comunque".
 
@@ -195,11 +224,12 @@ Scelte principali:
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
 
-### Modello dati (schema v2)
+### Modello dati (schema v3)
 
 ```
 courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
                      1─* exams       panieri 1─* import_batches 1─* questions (provenienza)
+questions 1─* verification_jobs (coda)     questions 1─* verifications 1─* verification_sources
 app_settings (chiave/valore)        schema_migrations (versioni applicate)
 ```
 
@@ -208,9 +238,13 @@ hanno `source_batch_id`, `source_ref` (posizione nel file), `import_confidence` 
 (risposta come trovata nel documento). L'aggiornamento da v1 a v2 è automatico, preceduto da una copia di
 sicurezza.
 
+`verification_jobs` è la coda (con impronta del contenuto, tentativi e prossimo tentativo), `verifications` lo
+storico degli esiti e `verification_sources` le fonti di ciascun esito. `questions.verification_status` è lo
+stato mostrato, `questions.import_flags` le segnalazioni dell'importazione. L'aggiornamento a v3 è automatico.
+
 Le cancellazioni sono a cascata, sempre precedute da una conferma con il riepilogo degli elementi coinvolti.
 `questions.original_answer_text` e `question_options.is_original_correct` contengono **solo** la risposta
-della fonte: gli esiti di verifica avranno tabelle proprie (Milestone 3).
+della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verification_sources`.
 
 ## Roadmap
 
@@ -218,7 +252,7 @@ della fonte: gli esiti di verifica avranno tabelle proprie (Milestone 3).
 | --- | --- | --- |
 | 1 | App desktop, navigazione, impostazioni, persistenza, gestione manuale di corsi, materie, esami, panieri e domande | **Completata** (da verificare su Windows) |
 | 2 | Importazione CSV e PDF con anteprima, revisione e risposte già presenti, file delle soluzioni | **Completata** (da verificare su Windows) |
-| 3 | Verifica automatica: coda, stati, fonti, revisione manuale | Da fare |
+| 3 | Verifica automatica: coda, stati, fonti, revisione manuale | **Completata** senza provider AI (da verificare su Windows) |
 | 4 | Provider AI cloud e gestione sicura delle chiavi | Da fare |
 | 5 | Provider AI locale opzionale e modalità offline completa | Da fare |
 | 6 | Quiz, ripasso, progressi, ripristino backup, rifinitura portable | Da fare |

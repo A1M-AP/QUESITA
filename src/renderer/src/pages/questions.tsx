@@ -6,6 +6,8 @@ import { optionLetter, type Question, type QuestionKind, type QuestionListItem }
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, EmptyState, Field, LoadState, PageHeader, formatDateTime, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
+import { StateTag, VerificationPanel } from './verification'
+import { STATE_LABEL, VERIFICATION_STATES, type VerificationState } from '../../../core/verification/types'
 
 const KIND_LABEL: Record<QuestionKind, string> = {
   multiple_choice: 'Scelta multipla',
@@ -21,6 +23,7 @@ export function QuestionTable({ items, showPath }: { items: QuestionListItem[]; 
           <th scope="col">Domanda</th>
           <th scope="col">Tipo</th>
           <th scope="col">Risposta originale</th>
+          <th scope="col">Verifica</th>
           {showPath && <th scope="col">Paniere</th>}
           <th scope="col">Ultima modifica</th>
         </tr>
@@ -43,6 +46,9 @@ export function QuestionTable({ items, showPath }: { items: QuestionListItem[]; 
               ) : (
                 <span className="tag tag-warn">Non indicata</span>
               )}
+            </td>
+            <td>
+              <StateTag state={q.verificationState} />
             </td>
             {showPath && (
               <td className="muted">
@@ -68,6 +74,7 @@ export function QuestionsPage() {
   const [subjectId, setSubjectId] = useState('')
   const [paniereId, setPaniereId] = useState('')
   const [kind, setKind] = useState<'' | QuestionKind>('')
+  const [vstate, setVstate] = useState<'' | VerificationState>('')
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 250)
@@ -86,9 +93,10 @@ export function QuestionsPage() {
         subjectId: subjectId || undefined,
         paniereId: paniereId || undefined,
         kind: kind || undefined,
+        verificationState: vstate || undefined,
         limit
       }),
-    [debounced, courseId, subjectId, paniereId, kind]
+    [debounced, courseId, subjectId, paniereId, kind, vstate]
   )
 
   return (
@@ -162,6 +170,17 @@ export function QuestionsPage() {
             <option value="open">Aperta</option>
           </select>
         </div>
+        <div>
+          <label htmlFor="q-vstate">Verifica</label>
+          <select id="q-vstate" value={vstate} onChange={(e) => setVstate(e.target.value as '' | VerificationState)}>
+            <option value="">Tutti gli stati</option>
+            {VERIFICATION_STATES.map((st) => (
+              <option key={st} value={st}>
+                {STATE_LABEL[st]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
       <LoadState state={questions}>
         {(list) =>
@@ -169,7 +188,7 @@ export function QuestionsPage() {
             <EmptyState
               title="Nessuna domanda trovata"
               text={
-                debounced || courseId || kind
+                debounced || courseId || kind || vstate
                   ? 'Prova a modificare la ricerca o i filtri.'
                   : 'Le domande si aggiungono dentro un paniere: vai in Corsi, apri una materia e poi un paniere.'
               }
@@ -481,7 +500,7 @@ export function QuestionDetailPage({ id }: { id: string }) {
                 </ol>
               )}
 
-              <div className="answer-panels">
+              <div className="answer-stack">
                 <section className="panel">
                   <h2>Risposta originale</h2>
                   {q.kind === 'multiple_choice' ? (
@@ -499,13 +518,7 @@ export function QuestionDetailPage({ id }: { id: string }) {
                     <p className="muted">La fonte non indica una risposta.</p>
                   )}
                 </section>
-                <section className="panel panel-muted">
-                  <h2>Verifica</h2>
-                  <p className="muted">
-                    Non ancora verificata. La verifica con evidenze e fonti sarà disponibile in una prossima milestone e
-                    resterà sempre separata dalla risposta originale.
-                  </p>
-                </section>
+                <VerificationPanel question={q} />
               </div>
 
               {q.importInfo && <ImportInfoPanel q={q} />}

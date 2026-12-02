@@ -12,6 +12,7 @@ export type Route =
   | { page: 'new-question'; paniereId: string }
   | { page: 'import'; paniereId?: string }
   | { page: 'import-review'; batchId: string }
+  | { page: 'verification' }
   | { page: 'settings' }
 
 export const NavContext = createContext<(r: Route) => void>(() => {})

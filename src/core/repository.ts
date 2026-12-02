@@ -36,6 +36,8 @@ export interface QuestionProvenance {
   ref: string
   confidence: number
   extractedAnswer: string
+  /** Segnalazioni dell'importazione ancora valide alla conferma (es. risposta incerta nel documento). */
+  flags?: Array<{ code: string; message: string }>
 }
 
 export interface QuesitaRepository {

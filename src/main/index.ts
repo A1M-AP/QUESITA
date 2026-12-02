@@ -15,6 +15,10 @@ import { readImportFile, readSolutionsFile } from './importFiles'
 import { copyFile, mkdir, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createLogger } from './log'
+import { SqliteVerificationStore } from '../db/verificationStore'
+import { createVerificationService } from '../core/verification/service'
+import { basicVerifier } from '../core/verification/basicVerifier'
+import { createRunner, type Runner } from './verificationRunner'
 import { IPC_CHANNEL, type ApiResult, type AppMethods } from '../shared/api'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -31,6 +35,7 @@ if (!app.requestSingleInstanceLock()) {
 
 let opened: OpenResult | null = null
 let mainWindow: BrowserWindow | null = null
+let runner: Runner | null = null
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -87,10 +92,32 @@ function toResult(e: unknown): ApiResult<never> {
 function registerIpc(result: OpenResult): void {
   const db = result.db
   const repository = new SqliteRepository(db)
-  const service = createService(repository)
   const settings = new SettingsStore(db)
+  const isPaused = () => settings.get().verificationPaused
+  // Verificatori in ordine di preferenza. I provider AI si aggiungeranno qui (Milestone 4 e 5).
+  const verification = createVerificationService(new SqliteVerificationStore(db), repository, {
+    verifiers: [basicVerifier],
+    isPaused
+  })
+  runner = createRunner(verification, isPaused, (e) => log.error('Errore nella coda di verifica', e))
+  const enqueue = (ids: string[], reason: string) => {
+    try {
+      const n = verification.enqueueMany(ids, reason)
+      if (n > 0) runner?.kick()
+    } catch (e) {
+      // La verifica non deve mai far fallire il salvataggio o l'importazione.
+      log.error('Accodamento alla verifica non riuscito', e)
+    }
+  }
+  const service = createService(repository, undefined, { onQuestionSaved: (id) => enqueue([id], 'modifica') })
   const importStore = new SqliteImportStore(db)
-  const imports = createImportService(importStore, repository)
+  const imports = createImportService(importStore, repository, { onImported: (ids) => enqueue(ids, 'importazione') })
+
+  const recovered = verification.recover()
+  if (recovered.requeued || recovered.backfilled) {
+    log.info(`Coda di verifica ripresa: ${recovered.requeued} lavori interrotti, ${recovered.backfilled} domande accodate`)
+  }
+  runner.kick()
 
   const appMethods: AppMethods = {
     appInfo: () => ({
@@ -185,6 +212,32 @@ function registerIpc(result: OpenResult): void {
       log.info(`Importazione completata: ${r.summary.imported} domande`)
       return r
     },
+
+    verificationSummary: () => verification.summary(),
+    verificationForQuestion: (id) => verification.getForQuestion(id),
+    verificationRequest: (id) => {
+      const v = verification.requestVerification(id)
+      runner?.kick()
+      return v
+    },
+    verificationManualReview: (id, input) => verification.manualReview(id, input),
+    verificationSetPaused: async (paused) => {
+      if (typeof paused !== 'boolean') throw new UserFacingError('Valore non valido', 'validation')
+      settings.update({ verificationPaused: paused })
+      log.info(paused ? 'Coda di verifica in pausa' : 'Coda di verifica ripresa')
+      if (!paused) runner?.kick()
+      return verification.summary()
+    },
+    verificationCancelQueued: async () => {
+      const n = verification.cancelQueued()
+      log.info(`Verifiche in attesa annullate: ${n}`)
+      return verification.summary()
+    },
+    verificationRetryFailed: async () => {
+      verification.retryFailed()
+      runner?.kick()
+      return verification.summary()
+    },
     importCancel: (id) => {
       const batch = imports.get(id).batch
       imports.cancel(id)
@@ -262,6 +315,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  runner?.stop()
   try {
     opened?.db.close()
   } catch (e) {

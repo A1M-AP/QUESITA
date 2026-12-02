@@ -36,7 +36,16 @@ function checkId(value: unknown): Id {
   return value
 }
 
-export function createService(repo: QuesitaRepository, clock: () => Date = () => new Date()) {
+export interface ServiceHooks {
+  /** Chiamato quando una domanda viene creata o modificata (es. per accodarla alla verifica). */
+  onQuestionSaved?(id: Id): void
+}
+
+export function createService(
+  repo: QuesitaRepository,
+  clock: () => Date = () => new Date(),
+  hooks: ServiceHooks = {}
+) {
   return {
     dashboard: () => repo.dashboard(clock().toISOString().slice(0, 10)),
 
@@ -96,12 +105,16 @@ export function createService(repo: QuesitaRepository, clock: () => Date = () =>
     createQuestion: (input: unknown) => {
       const valid = parse(questionInput, input)
       must(repo.getPaniere(valid.paniereId), 'Paniere')
-      return repo.createQuestion(valid)
+      const q = repo.createQuestion(valid)
+      hooks.onQuestionSaved?.(q.id)
+      return q
     },
     updateQuestion: (id: unknown, input: unknown) => {
       const valid = parse(questionInput, input)
       must(repo.getPaniere(valid.paniereId), 'Paniere')
-      return must(repo.updateQuestion(checkId(id), valid), 'Domanda')
+      const q = must(repo.updateQuestion(checkId(id), valid), 'Domanda')
+      hooks.onQuestionSaved?.(q.id)
+      return q
     },
     deleteQuestion: (id: unknown) => must(repo.deleteQuestion(checkId(id)) || null, 'Domanda')
   }

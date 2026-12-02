@@ -7,6 +7,7 @@ import { DashboardPage } from './pages/dashboard'
 import { QuestionDetailPage, QuestionEditorPage, QuestionsPage } from './pages/questions'
 import { SettingsPage } from './pages/settings'
 import { ImportPage, ImportReviewPage } from './pages/import'
+import { VerificationPage } from './pages/verification'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 
 const NAV_ITEMS: Array<{ label: string; route: Route; match: Route['page'][] }> = [
@@ -14,6 +15,7 @@ const NAV_ITEMS: Array<{ label: string; route: Route; match: Route['page'][] }> 
   { label: 'Corsi', route: { page: 'courses' }, match: ['courses', 'course', 'subject', 'paniere', 'new-question'] },
   { label: 'Domande', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
   { label: 'Importa', route: { page: 'import' }, match: ['import', 'import-review'] },
+  { label: 'Verifiche', route: { page: 'verification' }, match: ['verification'] },
   { label: 'Impostazioni', route: { page: 'settings' }, match: ['settings'] }
 ]
 
@@ -99,6 +101,8 @@ function Page({ route }: { route: Route }) {
       return <ImportPage key={route.paniereId ?? 'new'} paniereId={route.paniereId} />
     case 'import-review':
       return <ImportReviewPage key={route.batchId} batchId={route.batchId} />
+    case 'verification':
+      return <VerificationPage />
     case 'settings':
       return <SettingsPage onThemeChange={applyTheme} />
   }

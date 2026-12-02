@@ -148,11 +148,11 @@ describe('impostazioni', () => {
     cleanup = t.cleanup
     const { db } = openService(join(t.dir, 'q.sqlite'))
     const store = new SettingsStore(db)
-    expect(store.get()).toEqual({ theme: 'system', keepBackups: 10 })
+    expect(store.get()).toEqual({ theme: 'system', keepBackups: 10, verificationPaused: false })
     expect(store.update({ theme: 'dark' }).theme).toBe('dark')
     expect(() => store.update({ theme: 'viola' })).toThrow()
     db.prepare("UPDATE app_settings SET value = '{rotto' WHERE key = 'keepBackups'").run()
-    expect(store.get()).toEqual({ theme: 'dark', keepBackups: 10 })
+    expect(store.get()).toEqual({ theme: 'dark', keepBackups: 10, verificationPaused: false })
     db.close()
   })
 })

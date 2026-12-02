@@ -9,6 +9,8 @@ import type { DataPaths } from '../main/paths'
 import type { ImportService } from '../core/import/service'
 import type { CsvRole } from '../core/import/types'
 import type { CandidateEdit } from '../core/import/service'
+import type { QuestionVerificationView } from '../core/verification/service'
+import type { ManualReviewInput, QueueSummary } from '../core/verification/types'
 
 type ImportView = ReturnType<ImportService['get']>
 
@@ -42,6 +44,16 @@ export interface AppMethods {
   importSetCsvRoles(batchId: string, roles: CsvRole[]): ImportView
   importCommit(batchId: string): ReturnType<ImportService['commit']>
   importCancel(batchId: string): void
+
+  /** Stato della coda di verifica e conteggi per stato. */
+  verificationSummary(): Promise<QueueSummary>
+  verificationForQuestion(questionId: string): QuestionVerificationView
+  /** Accoda di nuovo la domanda, anche se non è cambiata. */
+  verificationRequest(questionId: string): QuestionVerificationView
+  verificationManualReview(questionId: string, input: ManualReviewInput): QuestionVerificationView
+  verificationSetPaused(paused: boolean): Promise<QueueSummary>
+  verificationCancelQueued(): Promise<QueueSummary>
+  verificationRetryFailed(): Promise<QueueSummary>
 }
 
 type ServiceApi = { [K in keyof QuesitaService]: QuesitaService[K] }

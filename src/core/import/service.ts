@@ -86,7 +86,22 @@ export function formatSourceRef(kind: ImportFileKind, c: ImportCandidate): strin
   return parts.join(', ')
 }
 
-export function createImportService(store: ImportStore, repo: QuesitaRepository) {
+/** Segnalazioni dell'importazione conservate sulla domanda, utili alla verifica. */
+const KEPT_FLAGS: string[] = [
+  'flagged_in_source',
+  'answer_conflict',
+  'solution_mismatch',
+  'key_ambiguous',
+  'answer_text_unmatched',
+  'estimated_split'
+]
+
+export interface ImportHooks {
+  /** Chiamato dopo la conferma, con le domande appena salvate (es. per accodarle alla verifica). */
+  onImported?(questionIds: Id[]): void
+}
+
+export function createImportService(store: ImportStore, repo: QuesitaRepository, hooks: ImportHooks = {}) {
   const requireBatch = (id: unknown) => {
     const b = typeof id === 'string' ? store.getBatch(id) : null
     if (!b) throw notFound('Importazione')
@@ -290,6 +305,7 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository)
         withoutAnswer: valid.filter((v) => !candidateAnswer(v.candidate)).length
       }
       const solutionsName = draft.solutions?.at(-1)?.fileName ?? ''
+      const questionIds: Id[] = []
       store.commit(batch.id, summary, () => {
         for (const { input, candidate } of valid) {
           const provenance: QuestionProvenance = {
@@ -302,12 +318,16 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository)
               .filter(Boolean)
               .join(' · '),
             confidence: candidate.confidence,
-            extractedAnswer: candidate.extractedAnswer ?? ''
+            extractedAnswer: candidate.extractedAnswer ?? '',
+            flags: candidate.issues
+              .filter((i) => KEPT_FLAGS.includes(i.code))
+              .map((i) => ({ code: i.code, message: i.message }))
           }
-          repo.insertQuestion(input, provenance)
+          questionIds.push(repo.insertQuestion(input, provenance))
         }
       })
-      return { batch: store.getBatch(batch.id)!, summary }
+      hooks.onImported?.(questionIds)
+      return { batch: store.getBatch(batch.id)!, summary, questionIds }
     },
 
     cancel(id: unknown) {

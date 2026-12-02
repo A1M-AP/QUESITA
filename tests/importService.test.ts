@@ -10,7 +10,7 @@ import { parseDocumentText } from '../src/core/import/textParser'
 import { extractPdfText } from '../src/main/pdfText'
 import { openDatabase } from '../src/db/database'
 import { UserFacingError } from '../src/core/errors'
-import { MIGRATIONS } from '../src/db/migrations'
+import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../src/db/migrations'
 
 let cleanup: () => void = () => {}
 afterEach(() => cleanup())
@@ -164,7 +164,7 @@ describe('importazione', () => {
     ctx.db.close()
   })
 
-  it('migra un database v1 esistente alla v2 senza perdere dati', () => {
+  it('migra un database v1 esistente all’ultima versione senza perdere dati', () => {
     const t = tempDir()
     cleanup = t.cleanup
     const file = join(t.dir, 'q.sqlite')
@@ -173,7 +173,7 @@ describe('importazione', () => {
     v1.db.close()
     const r = openDatabase(file)
     expect(r.previousVersion).toBe(1)
-    expect(r.currentVersion).toBe(2)
+    expect(r.currentVersion).toBe(LATEST_SCHEMA_VERSION)
     expect(r.preMigrationBackup).not.toBeNull()
     expect((r.db.prepare('SELECT COUNT(*) n FROM courses').get() as { n: number }).n).toBe(1)
     r.db.close()

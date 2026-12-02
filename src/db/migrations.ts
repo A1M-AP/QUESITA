@@ -122,6 +122,69 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE questions ADD COLUMN extracted_answer TEXT;
       CREATE INDEX idx_questions_batch ON questions(source_batch_id);
     `
+  },
+  {
+    version: 3,
+    name: 'verifica: coda di lavoro, storico delle verifiche e fonti',
+    sql: `
+      -- Segnalazioni dell'importazione ancora valide al momento della conferma (JSON), es. risposta incerta.
+      ALTER TABLE questions ADD COLUMN import_flags TEXT NOT NULL DEFAULT '[]';
+      -- Stato di verifica mostrato all'utente, aggiornato dalla coda (copia denormalizzata per filtri veloci).
+      ALTER TABLE questions ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'none';
+      CREATE INDEX idx_questions_verification ON questions(verification_status);
+
+      CREATE TABLE verification_jobs (
+        id TEXT PRIMARY KEY,
+        question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        -- Impronta del contenuto da verificare: evita di ripetere verifiche su domande invariate.
+        input_hash TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TEXT NOT NULL,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      -- Al massimo un lavoro attivo per domanda (deduplicazione delle richieste).
+      CREATE UNIQUE INDEX idx_verification_jobs_active ON verification_jobs(question_id)
+        WHERE status IN ('queued', 'running');
+      CREATE INDEX idx_verification_jobs_status ON verification_jobs(status, next_attempt_at);
+
+      -- Storico: ogni verifica resta salvata, la più recente è quella mostrata.
+      CREATE TABLE verifications (
+        id TEXT PRIMARY KEY,
+        question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        input_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('verified', 'partial', 'review', 'unverifiable')),
+        outcome TEXT NOT NULL CHECK (outcome IN ('confirmed', 'likely_correct', 'likely_wrong', 'ambiguous', 'unverifiable')),
+        -- Modalità usata: nessuna AI, locale, cloud, combinata o revisione manuale.
+        mode TEXT NOT NULL CHECK (mode IN ('none', 'local', 'cloud', 'combined', 'manual')),
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL DEFAULT '',
+        confidence REAL,
+        explanation TEXT NOT NULL DEFAULT '',
+        -- Risposta suggerita dalla verifica: separata dalla risposta originale, mai sostituita in automatico.
+        suggested_answer TEXT NOT NULL DEFAULT '',
+        findings_json TEXT NOT NULL DEFAULT '[]',
+        -- 1 se l'esito dipende da contenuti che possono cambiare nel tempo (es. normative).
+        time_sensitive INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_verifications_question ON verifications(question_id, created_at);
+
+      CREATE TABLE verification_sources (
+        id TEXT PRIMARY KEY,
+        verification_id TEXT NOT NULL REFERENCES verifications(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('document', 'book', 'web', 'law', 'notes', 'other')),
+        title TEXT NOT NULL,
+        reference TEXT NOT NULL DEFAULT '',
+        excerpt TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX idx_verification_sources_verification ON verification_sources(verification_id);
+    `
   }
 ]
 

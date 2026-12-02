@@ -1,6 +1,7 @@
 /**
  * Adattatore SQLite della porta QuesitaRepository.
  */
+import type { VerificationState } from '../core/verification/types'
 import { randomUUID } from 'node:crypto'
 import type {
   Course,
@@ -344,6 +345,10 @@ export class SqliteRepository implements QuesitaRepository {
       where.push('q.kind = ?')
       params.push(filter.kind)
     }
+    if (filter.verificationState) {
+      where.push('q.verification_status = ?')
+      params.push(filter.verificationState)
+    }
     if (filter.search) {
       const like = `%${escapeLike(filter.search)}%`
       where.push(
@@ -353,7 +358,7 @@ export class SqliteRepository implements QuesitaRepository {
       params.push(like, like, like)
     }
     const sql = `
-      SELECT q.id, q.paniere_id, q.kind, q.origin, q.text, q.original_answer_text, q.updated_at,
+      SELECT q.id, q.paniere_id, q.kind, q.origin, q.text, q.original_answer_text, q.updated_at, q.verification_status,
              p.name AS paniere_name, s.name AS subject_name, c.name AS course_name,
              (SELECT COUNT(*) FROM question_options o WHERE o.question_id = q.id) AS option_count,
              (SELECT COUNT(*) FROM question_options o WHERE o.question_id = q.id AND o.is_original_correct = 1)
@@ -377,7 +382,8 @@ export class SqliteRepository implements QuesitaRepository {
       optionCount: num(r.option_count),
       hasOriginalAnswer:
         str(r.kind) === 'open' ? str(r.original_answer_text) !== '' : num(r.correct_count) > 0,
-      updatedAt: str(r.updated_at)
+      updatedAt: str(r.updated_at),
+      verificationState: str(r.verification_status) as VerificationState
     }))
   }
 
@@ -411,6 +417,7 @@ export class SqliteRepository implements QuesitaRepository {
               confidence: r.import_confidence === null || r.import_confidence === undefined ? null : Number(r.import_confidence),
               extractedAnswer: str(r.extracted_answer)
             },
+      verificationState: str(r.verification_status) as VerificationState,
       createdAt: str(r.created_at),
       updatedAt: str(r.updated_at)
     }
@@ -443,8 +450,8 @@ export class SqliteRepository implements QuesitaRepository {
     const write = () => {
       this.run(
         `INSERT INTO questions (id, paniere_id, kind, text, original_answer_text, notes, origin,
-           source_batch_id, source_ref, import_confidence, extracted_answer, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           source_batch_id, source_ref, import_confidence, extracted_answer, import_flags, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         input.paniereId,
         input.kind,
@@ -456,6 +463,7 @@ export class SqliteRepository implements QuesitaRepository {
         provenance?.ref ?? '',
         provenance?.confidence ?? null,
         provenance ? provenance.extractedAnswer : null,
+        JSON.stringify(provenance?.flags ?? []),
         now,
         now
       )
