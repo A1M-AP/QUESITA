@@ -15,7 +15,18 @@ import { seed, tempDir } from './helpers'
 import { MIGRATIONS } from '../src/db/migrations'
 
 let cleanup: () => void = () => {}
-afterEach(() => cleanup())
+// Su Windows una cartella con un database aperto non si può eliminare: si chiude tutto prima di pulire.
+const openDbs: Array<{ close(): void }> = []
+afterEach(() => {
+  for (const db of openDbs.splice(0)) {
+    try {
+      db.close()
+    } catch {
+      // già chiuso dal test
+    }
+  }
+  cleanup()
+})
 
 function setup(verifiers: Verifier[] = [basicVerifier], opts: { paused?: boolean; file?: string } = {}) {
   let file = opts.file
@@ -25,6 +36,7 @@ function setup(verifiers: Verifier[] = [basicVerifier], opts: { paused?: boolean
     file = join(t.dir, 'q.sqlite')
   }
   const { db } = openDatabase(file)
+  openDbs.push(db)
   const repo = new SqliteRepository(db)
   let clock = new Date('2026-12-02T10:00:00Z')
   const store = new SqliteVerificationStore(db, () => clock.toISOString())
@@ -290,6 +302,7 @@ describe('importazione e verifica', () => {
       INSERT INTO questions (id, paniere_id, kind, text, original_answer_text, created_at, updated_at) VALUES ('q','p','open','Testo','Risposta','2026','2026');`)
     old.db.close()
     const now = openDatabase(file)
+    openDbs.push(now.db)
     expect(now.previousVersion).toBe(2)
     const q = new SqliteRepository(now.db).getQuestion('q')!
     expect(q).toMatchObject({ text: 'Testo', originalAnswerText: 'Risposta', verificationState: 'none' })
