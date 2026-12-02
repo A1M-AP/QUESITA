@@ -18,8 +18,12 @@ export class SqliteAiUsageStore implements UsageStore {
       .run(day, providerId, d.requests, d.inputTokens, d.outputTokens, d.errors)
   }
 
-  requestsOn(day: string): number {
-    const r = this.db.prepare('SELECT COALESCE(SUM(requests), 0) n FROM ai_usage WHERE day = ?').get(day) as { n: number }
+  requestsOn(day: string, providerIds?: string[]): number {
+    if (providerIds && providerIds.length === 0) return 0
+    const filter = providerIds ? ` AND provider_id IN (${providerIds.map(() => '?').join(', ')})` : ''
+    const r = this.db
+      .prepare(`SELECT COALESCE(SUM(requests), 0) n FROM ai_usage WHERE day = ?${filter}`)
+      .get(day, ...(providerIds ?? [])) as { n: number }
     return Number(r.n)
   }
 

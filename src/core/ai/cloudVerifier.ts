@@ -2,7 +2,7 @@
  * Verificatore AI cloud: usa i provider configurati dall'utente, nell'ordine indicato, rispettando
  * consenso, chiavi, connessione e limite giornaliero. Nessun dato parte se una di queste condizioni manca.
  */
-import type { AiProvider, AppSettings } from '../settings'
+import { isLocalUrl, LOCAL_SERVICES, usesCloudAi, usesLocalAi, type AiProvider, type AppSettings } from '../settings'
 import {
   TemporaryVerificationError,
   VerifierFailure,
@@ -15,6 +15,7 @@ import { AiCallError, createChat, type ChatFn } from './adapters'
 import { buildUserMessage, ESTIMATED_TOKENS_PER_REQUEST, refusalOutput, SYSTEM_PROMPT, toVerifierOutput } from './prompt'
 
 export const CLOUD_VERIFIER_ID = 'ai-cloud'
+export const LOCAL_VERIFIER_ID = 'ai-locale'
 
 /** Archivio delle chiavi: il valore non esce mai dal processo principale. */
 export interface SecretStore {
@@ -42,7 +43,8 @@ export interface UsageRow extends UsageDelta {
 
 export interface UsageStore {
   record(day: string, providerId: string, delta: UsageDelta): void
-  requestsOn(day: string): number
+  /** Richieste del giorno, eventualmente solo per alcuni provider. */
+  requestsOn(day: string, providerIds?: string[]): number
   list(sinceDay: string): UsageRow[]
 }
 
@@ -51,8 +53,9 @@ export interface CloudDeps {
   secrets: SecretStore
   usage: UsageStore
   isOnline: () => boolean
-  /** Sostituibile nei test. */
+  /** Sostituibili nei test. */
   chat?: (provider: AiProvider, apiKey: string) => ChatFn
+  probe?: (baseUrl: string) => Promise<ProbeResult>
   now?: () => Date
 }
 
@@ -70,103 +73,178 @@ export interface ProviderState {
   missing: string[]
 }
 
+export type AiScope = 'local' | 'cloud'
+
+/** Esito della sonda di un servizio locale: raggiungibile e modelli installati. */
+export interface ProbeResult {
+  reachable: boolean
+  models: string[]
+}
+
+/** Interroga {baseUrl}/models (API compatibile) con un tempo massimo breve. Solo indirizzi locali. */
+export async function probeLocal(baseUrl: string, fetchImpl: typeof fetch = fetch, timeoutMs = 2000): Promise<ProbeResult> {
+  if (!isLocalUrl(baseUrl)) return { reachable: false, models: [] }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/models`, { signal: controller.signal, redirect: 'error' })
+    if (!res.ok) return { reachable: true, models: [] }
+    const body = (await res.json().catch(() => null)) as { data?: Array<{ id?: unknown }> } | null
+    const models = Array.isArray(body?.data) ? body.data.map((m) => (typeof m?.id === 'string' ? m.id : '')).filter(Boolean) : []
+    return { reachable: true, models: models.slice(0, 200) }
+  } catch {
+    return { reachable: false, models: [] }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export const scopeOf = (p: Pick<AiProvider, 'baseUrl'>): AiScope => (isLocalUrl(p.baseUrl) ? 'local' : 'cloud')
+
 export function createCloudAi(deps: CloudDeps) {
   const now = () => (deps.now ? deps.now() : new Date())
   const chatFor = deps.chat ?? ((p: AiProvider, key: string) => createChat(p, key))
+  const probe = deps.probe ?? ((url: string) => probeLocal(url))
+  // Sonda dei servizi locali in cache per pochi secondi: evita una richiesta per ogni domanda.
+  const probeCache = new Map<string, { at: number; ok: boolean }>()
 
   function providerState(p: AiProvider): ProviderState {
     const missing: string[] = []
     if (!p.enabled) missing.push('disattivato')
-    if (!deps.secrets.has(p.id)) missing.push('chiave non salvata')
-    if (!p.consentAt) missing.push('consenso all’invio non dato')
+    if (scopeOf(p) === 'cloud') {
+      // Per i servizi su questo computer chiave e consenso non servono: i dati non lasciano il PC.
+      if (!deps.secrets.has(p.id)) missing.push('chiave non salvata')
+      if (!p.consentAt) missing.push('consenso all’invio non dato')
+    }
     return { ready: missing.length === 0, missing }
   }
 
-  const usable = () => deps.settings().aiProviders.filter((p) => providerState(p).ready)
+  const usable = (scope: AiScope) => deps.settings().aiProviders.filter((p) => scopeOf(p) === scope && providerState(p).ready)
   const today = () => localDay(now())
-  const remainingToday = () => Math.max(0, deps.settings().aiDailyLimit - deps.usage.requestsOn(today()))
+  const cloudIds = () => deps.settings().aiProviders.filter((p) => scopeOf(p) === 'cloud').map((p) => p.id)
+  /** Il limite giornaliero vale solo per le richieste cloud (quelle che possono costare). */
+  const remainingToday = () => Math.max(0, deps.settings().aiDailyLimit - deps.usage.requestsOn(today(), cloudIds()))
 
-  function availability(): VerifierAvailability {
+  async function localReachable(p: AiProvider): Promise<boolean> {
+    const cached = probeCache.get(p.baseUrl)
+    if (cached && now().getTime() - cached.at < 15_000) return cached.ok
+    const ok = p.kind === 'openai-compatible' ? (await probe(p.baseUrl)).reachable : true
+    probeCache.set(p.baseUrl, { at: now().getTime(), ok })
+    return ok
+  }
+
+  async function availability(scope: AiScope): Promise<VerifierAvailability> {
     const s = deps.settings()
-    if (s.aiMode !== 'cloud') return { available: false, reason: 'AI cloud disattivata' }
-    if (usable().length === 0) return { available: false, reason: 'nessun provider pronto (chiave, consenso o attivazione mancanti)' }
-    if (!deps.isOnline()) return { available: false, reason: 'computer offline' }
-    if (remainingToday() === 0) return { available: false, reason: `limite giornaliero di ${s.aiDailyLimit} richieste raggiunto` }
-    return { available: true }
+    if (scope === 'cloud') {
+      if (!usesCloudAi(s.aiMode)) return { available: false, reason: 'AI cloud disattivata' }
+      if (s.offlineMode) return { available: false, reason: 'modalità offline attiva' }
+      if (usable('cloud').length === 0) return { available: false, reason: 'nessun provider cloud pronto (chiave, consenso o attivazione mancanti)' }
+      if (!deps.isOnline()) return { available: false, reason: 'computer offline' }
+      if (remainingToday() === 0) return { available: false, reason: `limite giornaliero di ${s.aiDailyLimit} richieste raggiunto` }
+      return { available: true }
+    }
+    if (!usesLocalAi(s.aiMode)) return { available: false, reason: 'AI locale disattivata' }
+    const list = usable('local')
+    if (list.length === 0) return { available: false, reason: 'nessun servizio AI locale configurato' }
+    for (const p of list) if (await localReachable(p)) return { available: true }
+    return { available: false, reason: 'il servizio AI locale non risponde (è avviato?)' }
   }
 
   async function call(p: AiProvider, system: string, user: string, signal: AbortSignal) {
     const key = deps.secrets.get(p.id)
-    if (key === null) throw new AiCallError('auth', 'Chiave non salvata.')
+    if (key === null && scopeOf(p) === 'cloud') throw new AiCallError('auth', 'Chiave non salvata.')
     const day = today()
     try {
-      const res = await chatFor(p, key)({ system, user, maxTokens: MAX_TOKENS, signal })
+      const res = await chatFor(p, key ?? '')({ system, user, maxTokens: MAX_TOKENS, signal })
       deps.usage.record(day, p.id, { requests: 1, inputTokens: res.inputTokens, outputTokens: res.outputTokens, errors: 0 })
       return res
     } catch (e) {
       deps.usage.record(day, p.id, { requests: 1, inputTokens: 0, outputTokens: 0, errors: 1 })
+      if (scopeOf(p) === 'local') probeCache.delete(p.baseUrl)
       throw e
     }
   }
 
-  const verifier: Verifier = {
-    id: CLOUD_VERIFIER_ID,
-    label: 'AI cloud',
-    mode: 'cloud',
-    availability,
-    async verify(input: VerificationInput, signal: AbortSignal): Promise<VerifierOutput> {
-      const user = buildUserMessage(input)
-      let retryable: string | null = null
-      let permanent: string | null = null
-      for (const p of usable()) {
-        if (remainingToday() === 0) {
-          retryable ??= 'Limite giornaliero di richieste raggiunto'
-          break
-        }
-        try {
-          const res = await call(p, SYSTEM_PROMPT, user, signal)
-          const meta = { model: res.model || p.model, provider: p.name }
-          if (res.refused) return refusalOutput(meta)
-          if (res.truncated) throw new AiCallError('server', 'Risposta troncata dal servizio.')
-          try {
-            return toVerifierOutput(res.text, meta)
-          } catch {
-            throw new AiCallError('server', 'Il modello non ha restituito una valutazione nel formato richiesto.')
+  function makeVerifier(scope: AiScope): Verifier {
+    return {
+      id: scope === 'cloud' ? CLOUD_VERIFIER_ID : LOCAL_VERIFIER_ID,
+      label: scope === 'cloud' ? 'AI cloud' : 'AI locale',
+      mode: scope,
+      availability: () => availability(scope),
+      async verify(input: VerificationInput, signal: AbortSignal): Promise<VerifierOutput> {
+        const user = buildUserMessage(input)
+        let retryable: string | null = null
+        let permanent: string | null = null
+        for (const p of usable(scope)) {
+          if (scope === 'cloud' && remainingToday() === 0) {
+            retryable ??= 'Limite giornaliero di richieste raggiunto'
+            break
           }
-        } catch (e) {
-          if (!(e instanceof AiCallError)) throw e
-          if (e.kind === 'aborted') throw new TemporaryVerificationError('Tempo massimo superato')
-          const msg = `${p.name}: ${e.message}`
-          if (e.retryable) retryable = msg
-          else permanent = msg
+          try {
+            const res = await call(p, SYSTEM_PROMPT, user, signal)
+            const meta = { model: res.model || p.model, provider: p.name }
+            if (res.refused) return refusalOutput(meta)
+            if (res.truncated) throw new AiCallError('server', 'Risposta troncata dal servizio.')
+            try {
+              return toVerifierOutput(res.text, meta)
+            } catch {
+              throw new AiCallError('server', 'Il modello non ha restituito una valutazione nel formato richiesto.')
+            }
+          } catch (e) {
+            if (!(e instanceof AiCallError)) throw e
+            if (e.kind === 'aborted') throw new TemporaryVerificationError('Tempo massimo superato')
+            const msg = `${p.name}: ${e.message}`
+            if (e.retryable) retryable = msg
+            else permanent = msg
+          }
         }
+        if (retryable) throw new TemporaryVerificationError(retryable)
+        throw new VerifierFailure(permanent ?? 'Nessun provider AI pronto', false)
       }
-      if (retryable) throw new TemporaryVerificationError(retryable)
-      throw new VerifierFailure(permanent ?? 'Nessun provider AI pronto', false)
     }
   }
 
   return {
-    verifier,
+    verifier: makeVerifier('cloud'),
+    localVerifier: makeVerifier('local'),
     providerState,
     remainingToday,
     today,
+    availability,
 
     /** Prova di connessione: non invia contenuti dell'utente. */
     async testProvider(p: AiProvider): Promise<{ ok: boolean; message: string; model: string }> {
-      if (!deps.secrets.has(p.id)) return { ok: false, message: 'Salva prima la chiave.', model: '' }
-      if (!deps.isOnline()) return { ok: false, message: 'Il computer risulta offline.', model: '' }
+      const scope = scopeOf(p)
+      if (scope === 'cloud') {
+        if (deps.settings().offlineMode) return { ok: false, message: 'Modalità offline attiva: nessuna richiesta verso Internet.', model: '' }
+        if (!deps.secrets.has(p.id)) return { ok: false, message: 'Salva prima la chiave.', model: '' }
+        if (!deps.isOnline()) return { ok: false, message: 'Il computer risulta offline.', model: '' }
+      }
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 60_000)
+      const timer = setTimeout(() => controller.abort(), scope === 'local' ? 180_000 : 60_000)
       try {
         const res = await call(p, 'Rispondi solo con la parola OK.', 'Prova di connessione.', controller.signal)
+        probeCache.delete(p.baseUrl)
         return { ok: true, message: 'Connessione riuscita.', model: res.model || p.model }
       } catch (e) {
-        if (e instanceof AiCallError) return { ok: false, message: e.kind === 'aborted' ? 'Il servizio non ha risposto in tempo.' : e.message, model: '' }
+        if (e instanceof AiCallError) {
+          const message =
+            e.kind === 'aborted'
+              ? 'Il servizio non ha risposto in tempo.'
+              : scope === 'local' && e.kind === 'network'
+                ? 'Il servizio locale non risponde: controlla che sia avviato e che l’indirizzo sia giusto.'
+                : e.message
+          return { ok: false, message, model: '' }
+        }
         throw e
       } finally {
         clearTimeout(timer)
       }
+    },
+
+    /** Cerca i servizi locali più comuni e i modelli installati. Nessuna richiesta verso Internet. */
+    async discoverLocal() {
+      return Promise.all(LOCAL_SERVICES.map(async (svc) => ({ ...svc, ...(await probe(svc.baseUrl)) })))
     }
   }
 }

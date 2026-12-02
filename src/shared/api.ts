@@ -14,7 +14,7 @@ import type { ManualReviewInput, QueueSummary } from '../core/verification/types
 import type { AiSettingsService } from '../core/ai/settingsService'
 import type { AiMode, ProviderKind } from '../core/settings'
 
-export type AiStatus = ReturnType<AiSettingsService['status']>
+export type AiStatus = Awaited<ReturnType<AiSettingsService['status']>>
 
 export interface ProviderForm {
   id?: string
@@ -32,6 +32,7 @@ export interface AiOptions {
   aiFallbackToLocal: boolean
   aiDailyLimit: number
   aiBulkThreshold: number
+  offlineMode: boolean
 }
 
 type ImportView = ReturnType<ImportService['get']>
@@ -78,17 +79,19 @@ export interface AppMethods {
   verificationRetryFailed(): Promise<QueueSummary>
 
   /** Configurazione AI: provider, chiavi (solo presenza e ultimi caratteri), consenso, utilizzo e stime. */
-  aiStatus(): AiStatus
-  aiUpdateOptions(patch: Partial<AiOptions>): AiStatus
-  aiSaveProvider(input: ProviderForm): AiStatus
-  aiDeleteProvider(id: string): AiStatus
-  aiMoveProvider(id: string, dir: 'up' | 'down'): AiStatus
+  aiStatus(): Promise<AiStatus>
+  aiUpdateOptions(patch: Partial<AiOptions>): Promise<AiStatus>
+  aiSaveProvider(input: ProviderForm): Promise<AiStatus>
+  aiDeleteProvider(id: string): Promise<AiStatus>
+  aiMoveProvider(id: string, dir: 'up' | 'down'): Promise<AiStatus>
   /** La chiave va solo dall'interfaccia al processo principale, mai indietro. */
-  aiSetKey(id: string, key: string): AiStatus
-  aiDeleteKey(id: string): AiStatus
-  aiSetConsent(id: string, given: boolean): AiStatus
+  aiSetKey(id: string, key: string): Promise<AiStatus>
+  aiDeleteKey(id: string): Promise<AiStatus>
+  aiSetConsent(id: string, given: boolean): Promise<AiStatus>
   aiTestProvider(id: string): Promise<{ ok: boolean; message: string; model: string }>
-  /** Accoda per l'AI cloud le domande non ancora valutate dall'AI o dall'utente. */
+  /** Servizi AI locali rilevati su questo computer e modelli installati. */
+  aiDiscoverLocal(): Promise<Array<{ name: string; baseUrl: string; reachable: boolean; models: string[] }>>
+  /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
 }
 

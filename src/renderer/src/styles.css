@@ -1098,3 +1098,10 @@ legend {
   align-items: center;
   flex-wrap: wrap;
 }
+.discover-panel {
+  margin: 12px 0;
+  padding: 12px 14px;
+}
+.discover-panel .subsection-title {
+  margin-top: 0;
+}

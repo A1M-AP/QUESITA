@@ -5,14 +5,14 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { notFound, UserFacingError } from '../errors'
-import { AI_MODES, aiProvider, type AiProvider, type AppSettings } from '../settings'
+import { AI_MODES, aiProvider, usesCloudAi, usesLocalAi, type AiProvider, type AppSettings } from '../settings'
 import type { VerificationService } from '../verification/service'
-import { costOf, localDay, type CloudAi, type SecretStore } from './cloudVerifier'
+import { costOf, localDay, scopeOf, type CloudAi, type SecretStore } from './cloudVerifier'
 
 export interface AiSettingsDeps {
   settings: { get(): AppSettings; update(patch: unknown): AppSettings }
   secrets: SecretStore
-  cloud: Pick<CloudAi, 'providerState' | 'remainingToday' | 'testProvider' | 'today' | 'verifier'>
+  cloud: Pick<CloudAi, 'providerState' | 'remainingToday' | 'testProvider' | 'today' | 'availability' | 'discoverLocal'>
   verification: Pick<VerificationService, 'countLatestModeNotIn' | 'enqueueLatestModeNotIn' | 'queuedCount'>
   usage?: { list(sinceDay: string): Array<{ day: string; providerId: string; requests: number; inputTokens: number; outputTokens: number; errors: number }> }
   log: { info(m: string): void }
@@ -21,8 +21,8 @@ export interface AiSettingsDeps {
   now?: () => Date
 }
 
-/** Modalità già valutate da non rifare in blocco: l'AI cloud stessa e le revisioni dell'utente. */
-const AI_DONE_MODES = ['cloud', 'manual'] as const
+/** Modalità già valutate da non rifare in blocco: l'AI (locale o cloud) e le revisioni dell'utente. */
+const AI_DONE_MODES = ['local', 'cloud', 'manual'] as const
 
 const providerInput = z.object({
   id: z.string().max(64).optional(),
@@ -40,7 +40,8 @@ const optionsInput = z
     aiMode: z.enum(AI_MODES),
     aiFallbackToLocal: z.boolean(),
     aiDailyLimit: z.number().int().min(1, 'Almeno 1 richiesta al giorno').max(10_000),
-    aiBulkThreshold: z.number().int().min(1, 'Almeno 1 domanda').max(10_000)
+    aiBulkThreshold: z.number().int().min(1, 'Almeno 1 domanda').max(10_000),
+    offlineMode: z.boolean()
   })
   .partial()
 
@@ -62,11 +63,17 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
   const saveProviders = (list: AiProvider[]) => deps.settings.update({ aiProviders: list })
   const pendingForAi = () => deps.verification.countLatestModeNotIn([...AI_DONE_MODES])
 
+  const readyIn = (scope: 'local' | 'cloud') => providers().some((p) => scopeOf(p) === scope && deps.cloud.providerState(p).ready)
   /** AI cloud attiva con almeno un provider pronto: solo allora una coda lunga può generare costi. */
-  const cloudActive = () => deps.settings.get().aiMode === 'cloud' && providers().some((p) => deps.cloud.providerState(p).ready)
+  const cloudActive = () => {
+    const s = deps.settings.get()
+    return usesCloudAi(s.aiMode) && !s.offlineMode && readyIn('cloud')
+  }
+  /** AI locale configurata (la raggiungibilità si controlla al momento dell'uso). */
+  const localActive = () => usesLocalAi(deps.settings.get().aiMode) && readyIn('local')
 
   return {
-    status() {
+    async status() {
       const s = deps.settings.get()
       const since = localDay(new Date(now().getTime() - 29 * 86_400_000))
       const byId = new Map(s.aiProviders.map((p) => [p.id, p]))
@@ -76,10 +83,15 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
         cost: costOf(r, byId.get(r.providerId))
       }))
       const today = deps.cloud.today()
-      const todayRows = usage.filter((r) => r.day === today)
+      // Il conteggio di oggi e il limite riguardano solo i provider cloud.
+      const todayRows = usage.filter((r) => r.day === today && byId.get(r.providerId) && scopeOf(byId.get(r.providerId)!) === 'cloud')
       const queued = deps.verification.queuedCount()
       const pending = pendingForAi()
       const remaining = deps.cloud.remainingToday()
+      const local = localActive()
+      const [localAvail, cloudAvail] = await Promise.all([deps.cloud.availability('local'), deps.cloud.availability('cloud')])
+      // Con l'AI locale come prima scelta le domande non costano: il limite giornaliero vale solo per il cloud.
+      const pendingToday = local ? pending : Math.min(pending, remaining)
       return {
         mode: s.aiMode,
         fallbackToLocal: s.aiFallbackToLocal,
@@ -87,12 +99,12 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
         bulkThreshold: s.aiBulkThreshold,
         encryption: deps.secrets.status(),
         online: deps.isOnline ? deps.isOnline() : true,
+        offlineMode: s.offlineMode,
         cloudActive: cloudActive(),
-        /** Perché l'AI cloud non viene usata in questo momento (null se è disponibile). */
-        cloudUnavailableReason: (() => {
-          const a = deps.cloud.verifier.availability() as { available: boolean; reason?: string }
-          return a.available ? null : (a.reason ?? 'non disponibile')
-        })(),
+        localActive: local,
+        /** Perché l'AI cloud o locale non viene usata in questo momento (null se è disponibile). */
+        cloudUnavailableReason: cloudAvail.available ? null : (cloudAvail.reason ?? 'non disponibile'),
+        localUnavailableReason: localAvail.available ? null : (localAvail.reason ?? 'non disponibile'),
         today: {
           day: today,
           requests: todayRows.reduce((a, r) => a + r.requests, 0),
@@ -103,15 +115,16 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
           ...p,
           hasKey: deps.secrets.has(p.id),
           keyHint: deps.secrets.hint(p.id),
-          state: deps.cloud.providerState(p)
+          state: deps.cloud.providerState(p),
+          local: scopeOf(p) === 'local'
         })),
         usage,
         queued,
         queuedEstimate: deps.estimate(queued),
         pendingForAi: pending,
         /** Quante ne partirebbero oggi con "Verifica con AI": il limite giornaliero non si supera. */
-        pendingToday: Math.min(pending, remaining),
-        pendingEstimate: deps.estimate(Math.min(pending, remaining))
+        pendingToday,
+        pendingEstimate: deps.estimate(local ? 0 : pendingToday)
       }
     },
 
@@ -120,6 +133,7 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
       const before = deps.settings.get().aiMode
       deps.settings.update(p)
       if (p.aiMode && p.aiMode !== before) deps.log.info(`Modalità AI: ${p.aiMode}`)
+      if (p.offlineMode !== undefined) deps.log.info(p.offlineMode ? 'Modalità offline attivata' : 'Modalità offline disattivata')
       // Attivando l'AI cloud con molte domande già in coda, si chiede conferma prima di partire.
       this.guardBulk()
       return this.status()
@@ -201,10 +215,17 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
       return deps.cloud.testProvider(findProvider(id))
     },
 
+    discoverLocal() {
+      return deps.cloud.discoverLocal()
+    },
+
     /** Su conferma esplicita: accoda per l'AI le domande non ancora valutate dall'AI o dall'utente e riprende la coda. */
     verifyPending(): number {
-      if (!cloudActive()) throw new UserFacingError('Attiva l’AI cloud e completa almeno un provider (chiave e consenso).', 'conflict')
-      const max = deps.cloud.remainingToday()
+      const local = localActive()
+      if (!local && !cloudActive()) {
+        throw new UserFacingError('Attiva l’AI (locale o cloud) e completa almeno un provider.', 'conflict')
+      }
+      const max = local ? Infinity : deps.cloud.remainingToday()
       if (max === 0) throw new UserFacingError('Limite giornaliero di richieste raggiunto: riprova domani o alza il limite.', 'conflict')
       const n = deps.verification.enqueueLatestModeNotIn([...AI_DONE_MODES], 'verifica AI richiesta', max)
       deps.settings.update({ verificationPaused: false })
@@ -218,7 +239,8 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
      */
     guardBulk(): boolean {
       const s = deps.settings.get()
-      if (s.verificationPaused || !cloudActive()) return false
+      // Se l'AI locale è la prima scelta le domande restano sul computer e non costano: nessuna pausa.
+      if (s.verificationPaused || !cloudActive() || localActive()) return false
       const queued = deps.verification.queuedCount()
       if (queued <= s.aiBulkThreshold) return false
       deps.settings.update({ verificationPaused: true })

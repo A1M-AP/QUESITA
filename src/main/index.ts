@@ -22,9 +22,10 @@ import { createRunner, type Runner } from './verificationRunner'
 import { IPC_CHANNEL, type ApiResult, type AppMethods } from '../shared/api'
 import { createSecretStore } from './secretStore'
 import { SqliteAiUsageStore } from '../db/aiUsageStore'
-import { createCloudAi, estimateCloud } from '../core/ai/cloudVerifier'
+import { createCloudAi, estimateCloud, scopeOf } from '../core/ai/cloudVerifier'
 import { createAiSettingsService } from '../core/ai/settingsService'
-import { PROTECTED_SETTINGS } from '../core/settings'
+import { PROTECTED_SETTINGS, usesCloudAi, usesLocalAi } from '../core/settings'
+import type { Verifier } from '../core/verification/types'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -111,10 +112,15 @@ function registerIpc(result: OpenResult): void {
   const verification = createVerificationService(new SqliteVerificationStore(db), repository, {
     verifiers: () => {
       const s = settings.get()
-      if (s.aiMode !== 'cloud') return [basicVerifier]
-      return s.aiFallbackToLocal ? [cloud.verifier, basicVerifier] : [cloud.verifier]
+      const ai: Verifier[] = []
+      if (usesLocalAi(s.aiMode)) ai.push(cloud.localVerifier)
+      if (usesCloudAi(s.aiMode)) ai.push(cloud.verifier)
+      if (ai.length === 0) return [basicVerifier]
+      return s.aiFallbackToLocal ? [...ai, basicVerifier] : ai
     },
-    isPaused
+    isPaused,
+    // I modelli locali possono essere lenti su un PC senza scheda grafica dedicata.
+    timeoutMs: 180_000
   })
   runner = createRunner(verification, isPaused, (e) => log.error('Errore nella coda di verifica', e))
   const ai = createAiSettingsService({
@@ -125,7 +131,7 @@ function registerIpc(result: OpenResult): void {
     log,
     usage: aiUsage,
     isOnline: () => net.isOnline(),
-    estimate: (n) => estimateCloud(n, settings.get().aiProviders.find((p) => cloud.providerState(p).ready))
+    estimate: (n) => estimateCloud(n, settings.get().aiProviders.find((p) => scopeOf(p) === 'cloud' && cloud.providerState(p).ready))
   })
   const enqueue = (ids: string[], reason: string) => {
     try {
@@ -287,6 +293,7 @@ function registerIpc(result: OpenResult): void {
     aiDeleteKey: (id) => ai.deleteKey(id),
     aiSetConsent: (id, given) => ai.setConsent(id, given),
     aiTestProvider: (id) => ai.testProvider(id),
+    aiDiscoverLocal: () => ai.discoverLocal(),
     aiVerifyPending: async () => {
       const n = ai.verifyPending()
       runner?.kick()

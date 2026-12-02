@@ -2,8 +2,33 @@ import { z } from 'zod'
 
 export const THEMES = ['system', 'light', 'dark'] as const
 
-export const AI_MODES = ['off', 'cloud'] as const
+export const AI_MODES = ['off', 'local', 'cloud', 'combined'] as const
 export type AiMode = (typeof AI_MODES)[number]
+
+export const AI_MODE_LABEL: Record<AiMode, string> = {
+  off: 'Solo controlli locali',
+  local: 'AI locale',
+  cloud: 'AI cloud',
+  combined: 'AI locale, poi cloud'
+}
+export const usesLocalAi = (m: AiMode) => m === 'local' || m === 'combined'
+export const usesCloudAi = (m: AiMode) => m === 'cloud' || m === 'combined'
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+/** Servizio su questo computer: i dati non lasciano il PC. */
+export function isLocalUrl(url: string): boolean {
+  try {
+    return LOCAL_HOSTS.includes(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
+/** Servizi locali comuni con API compatibile: usati dal rilevamento automatico. */
+export const LOCAL_SERVICES = [
+  { name: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+  { name: 'LM Studio', baseUrl: 'http://localhost:1234/v1' }
+] as const
 
 export const PROVIDER_KINDS = ['anthropic', 'openai-compatible'] as const
 export type ProviderKind = (typeof PROVIDER_KINDS)[number]
@@ -33,7 +58,7 @@ export const providerBaseUrl = z
       const u = new URL(v)
       if (u.username || u.password) return false
       if (u.protocol === 'https:') return true
-      return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+      return u.protocol === 'http:' && LOCAL_HOSTS.includes(u.hostname)
     } catch {
       return false
     }
@@ -66,7 +91,9 @@ export const appSettings = z.object({
   /** AI disattivata per impostazione predefinita: nessun dato lascia il computer. */
   aiMode: z.enum(AI_MODES).default('off'),
   aiProviders: z.array(aiProvider).max(10).default([]),
-  /** Se l'AI cloud non è disponibile (offline, limite raggiunto…) si usano i controlli locali. */
+  /** Modalità offline: nessuna richiesta verso Internet, anche se l'AI cloud è configurata. I servizi locali restano usabili. */
+  offlineMode: z.boolean().default(false),
+  /** Se l'AI non è disponibile (offline, limite raggiunto, servizio locale spento…) si usano i controlli locali. */
   aiFallbackToLocal: z.boolean().default(true),
   /** Numero massimo di richieste cloud al giorno, per tutti i provider insieme. */
   aiDailyLimit: z.number().int().min(1).max(10_000).default(100),

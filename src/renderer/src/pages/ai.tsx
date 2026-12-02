@@ -3,7 +3,7 @@
  * Le chiavi si inseriscono qui ma non tornano mai all'interfaccia: si vedono solo gli ultimi caratteri.
  */
 import { useState, type FormEvent } from 'react'
-import { PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from '../../../core/settings'
+import { AI_MODE_LABEL, AI_MODES, PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from '../../../core/settings'
 import type { AiOptions, AiStatus, ProviderForm } from '../../../shared/api'
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, Field, LoadState, Modal, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
@@ -16,7 +16,8 @@ const money = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 
 const thousands = (n: number) => n.toLocaleString('it-IT')
 
 /** Testo della stima: richieste, token e, se l'utente ha indicato i prezzi, costo indicativo. */
-export function estimateText(e: Estimate): string {
+export function estimateText(e: Estimate, localFirst = false): string {
+  if (localFirst) return 'Le domande vengono elaborate dal modello locale su questo computer: nessun invio in rete e nessun costo.'
   const base = `${plural(e.requests, 'richiesta', 'richieste')}${e.providerName ? ` a ${e.providerName}` : ''}, circa ${thousands(e.inputTokens + e.outputTokens)} token`
   return e.cost === null
     ? `${base}. Costo non stimabile: indica i prezzi del provider nelle impostazioni.`
@@ -44,10 +45,14 @@ export function DataSentList() {
 
 function ProviderModal({
   initial,
+  prefill,
+  models,
   onClose,
   onSaved
 }: {
   initial: Provider | null
+  prefill?: Partial<ProviderForm>
+  models?: string[]
   onClose: () => void
   onSaved: (s: AiStatus) => void
 }) {
@@ -63,7 +68,7 @@ function ProviderModal({
           priceInputPerM: initial.priceInputPerM,
           priceOutputPerM: initial.priceOutputPerM
         }
-      : { name: '', kind: 'anthropic', ...PROVIDER_PRESETS.anthropic, priceInputPerM: null, priceOutputPerM: null }
+      : { name: '', kind: 'anthropic', ...PROVIDER_PRESETS.anthropic, priceInputPerM: null, priceOutputPerM: null, ...prefill }
   )
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -114,7 +119,19 @@ function ProviderModal({
           {(p) => <input {...p} value={form.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} inputMode="url" required />}
         </Field>
         <Field label="Modello" error={errors.model} hint="Il nome esatto del modello, come indicato dal provider.">
-          {(p) => <input {...p} value={form.model} onChange={(e) => set({ model: e.target.value })} required />}
+          {(p) =>
+            models && models.length > 0 ? (
+              <select {...p} value={form.model} onChange={(e) => set({ model: e.target.value })} required>
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input {...p} value={form.model} onChange={(e) => set({ model: e.target.value })} required />
+            )
+          }
         </Field>
         <div className="field-row">
           <Field label="Prezzo input (per 1M token)" error={errors.priceInputPerM} hint="Facoltativo, solo per le stime.">
@@ -241,7 +258,8 @@ function ProviderCard({
           <strong>{p.name}</strong>{' '}
           <span className={`tag ${p.state.ready ? 'tag-ok' : 'tag-muted'}`}>{p.state.ready ? 'Pronto' : 'Non pronto'}</span>
           <p className="muted small">
-            {PROVIDER_KIND_LABEL[p.kind]} · <code>{p.baseUrl}</code> · modello <code>{p.model}</code>
+            {p.local ? 'Su questo computer' : 'Cloud'} · {PROVIDER_KIND_LABEL[p.kind]} · <code>{p.baseUrl}</code> · modello{' '}
+            <code>{p.model}</code>
           </p>
           {!p.state.ready && <p className="small">Manca: {p.state.missing.join(', ')}.</p>}
         </div>
@@ -282,7 +300,7 @@ function ProviderCard({
             </>
           ) : (
             <>
-              {p.keyHint !== null ? 'Non leggibile su questo computer. ' : 'Non salvata. '}
+              {p.keyHint !== null ? 'Non leggibile su questo computer. ' : p.local ? 'Non necessaria per i servizi locali. ' : 'Non salvata. '}
               <button className="link" onClick={() => setKeyOpen(true)}>
                 Inserisci la chiave
               </button>
@@ -291,7 +309,9 @@ function ProviderCard({
         </dd>
         <dt>Invio dei dati</dt>
         <dd>
-          {p.consentAt ? (
+          {p.local ? (
+            'Non necessario: i dati restano su questo computer.'
+          ) : p.consentAt ? (
             <>
               Consenso dato il {formatDateTime(p.consentAt)}{' '}
               <button className="link" onClick={() => void run(() => call('aiSetConsent', p.id, false), 'Consenso revocato')}>
@@ -330,8 +350,8 @@ function ProviderCard({
             Usa questo provider per le verifiche
           </label>
         </dd>
-        <dt>Prezzi indicativi</dt>
-        <dd>
+        {!p.local && <dt>Prezzi indicativi</dt>}
+        <dd hidden={p.local}>
           {p.priceInputPerM !== null && p.priceOutputPerM !== null
             ? `${p.priceInputPerM} input · ${p.priceOutputPerM} output per milione di token`
             : 'Non indicati: nessuna stima dei costi'}
@@ -340,7 +360,7 @@ function ProviderCard({
       <div className="actions">
         <button
           className="btn btn-small"
-          disabled={testing || !p.hasKey}
+          disabled={testing || (!p.hasKey && !p.local)}
           onClick={async () => {
             setTesting(true)
             try {
@@ -357,7 +377,9 @@ function ProviderCard({
         >
           {testing ? 'Prova in corso…' : 'Prova la connessione'}
         </button>
-        <span className="muted small">La prova invia solo un breve messaggio di test, nessuna domanda.</span>
+        <span className="muted small">
+          La prova invia solo un breve messaggio di test, nessuna domanda.{p.local && ' Il primo avvio di un modello locale può richiedere qualche minuto.'}
+        </span>
       </div>
 
       {editing && <ProviderModal initial={p} onClose={() => setEditing(false)} onSaved={(s) => (setEditing(false), onStatus(s), toast('Provider salvato'))} />}
@@ -409,7 +431,9 @@ export function AiSettingsSection() {
   const toast = useToast()
   const loaded = useLoad(() => call('aiStatus'), [])
   const [status, setStatus] = useState<AiStatus | null>(null)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<{ prefill?: Partial<ProviderForm>; models?: string[] } | null>(null)
+  const [found, setFound] = useState<Awaited<ReturnType<typeof call<'aiDiscoverLocal'>>> | null>(null)
+  const [searching, setSearching] = useState(false)
   const s = status ?? loaded.data
 
   const update = async (patch: Partial<AiOptions>) => {
@@ -426,9 +450,27 @@ export function AiSettingsSection() {
     <Section
       title="Intelligenza artificiale"
       actions={
-        <button className="btn" onClick={() => setAdding(true)}>
-          Aggiungi provider
-        </button>
+        <>
+          <button
+            className="btn"
+            disabled={searching}
+            onClick={async () => {
+              setSearching(true)
+              try {
+                setFound(await call('aiDiscoverLocal'))
+              } catch (e) {
+                toast(errorMessage(e), 'error')
+              } finally {
+                setSearching(false)
+              }
+            }}
+          >
+            {searching ? 'Ricerca…' : 'Cerca AI locale'}
+          </button>
+          <button className="btn" onClick={() => setAdding({})}>
+            Aggiungi provider
+          </button>
+        </>
       }
     >
       <LoadState state={loaded}>
@@ -436,28 +478,70 @@ export function AiSettingsSection() {
           s && (
             <>
               <p className="muted">
-                Con l’AI cloud le domande vengono inviate al provider che configuri, con la tua chiave, per una valutazione
-                della risposta. Il modello non consulta fonti: l’esito resta “verifica parziale” o “da rivedere”, mai
-                “verificata”. Senza AI nessun dato lascia il computer.
+                L’AI valuta la risposta indicata per ogni domanda. Con l’<strong>AI locale</strong> (ad esempio Ollama o LM
+                Studio installati su questo computer) i dati non lasciano il PC; con l’<strong>AI cloud</strong> le domande
+                vengono inviate al provider che configuri, con la tua chiave. Il modello non consulta fonti: l’esito resta
+                “verifica parziale” o “da rivedere”, mai “verificata”.
               </p>
               <fieldset className="kind-switch">
                 <legend>Modalità di verifica</legend>
-                <label className={`chip${s.mode === 'off' ? ' chip-active' : ''}`}>
-                  <input type="radio" name="ai-mode" checked={s.mode === 'off'} onChange={() => void update({ aiMode: 'off' })} />
-                  Solo controlli locali (nessun invio)
-                </label>
-                <label className={`chip${s.mode === 'cloud' ? ' chip-active' : ''}`}>
-                  <input type="radio" name="ai-mode" checked={s.mode === 'cloud'} onChange={() => void update({ aiMode: 'cloud' })} />
-                  AI cloud
-                </label>
+                {AI_MODES.map((m) => (
+                  <label key={m} className={`chip${s.mode === m ? ' chip-active' : ''}`}>
+                    <input type="radio" name="ai-mode" checked={s.mode === m} onChange={() => void update({ aiMode: m })} />
+                    {m === 'off' ? 'Solo controlli locali (nessuna AI)' : AI_MODE_LABEL[m]}
+                  </label>
+                ))}
               </fieldset>
-              {s.mode === 'cloud' && !s.cloudActive && (
-                <p className="banner banner-info">
-                  Nessun provider è pronto: aggiungine uno, salva la chiave e dai il consenso all’invio. Fino ad allora si usano i
-                  controlli locali.
-                </p>
+              <label className="check">
+                <input type="checkbox" checked={s.offlineMode} onChange={(e) => void update({ offlineMode: e.target.checked })} />{' '}
+                <span>
+                  <strong>Modalità offline</strong>: nessuna richiesta verso Internet, anche se l’AI cloud è configurata. L’AI
+                  locale e tutte le altre funzioni restano disponibili.
+                </span>
+              </label>
+              {(s.mode === 'local' || s.mode === 'combined') && s.localUnavailableReason && (
+                <p className="banner banner-info">AI locale non disponibile ora: {s.localUnavailableReason}.</p>
               )}
-              {s.mode === 'cloud' && !s.online && <p className="banner banner-info">Il computer risulta offline: l’AI cloud riprenderà quando torna la connessione.</p>}
+              {(s.mode === 'cloud' || s.mode === 'combined') && s.cloudUnavailableReason && (
+                <p className="banner banner-info">AI cloud non disponibile ora: {s.cloudUnavailableReason}.</p>
+              )}
+              {found && (
+                <div className="panel discover-panel">
+                  <h3 className="subsection-title">Servizi AI locali su questo computer</h3>
+                  <ul className="plain-list">
+                    {found.map((f) => (
+                      <li key={f.baseUrl}>
+                        <strong>{f.name}</strong> (<code>{f.baseUrl}</code>):{' '}
+                        {!f.reachable
+                          ? 'non trovato o non avviato.'
+                          : f.models.length === 0
+                            ? 'attivo, ma nessun modello installato.'
+                            : `${plural(f.models.length, 'modello installato', 'modelli installati')}.`}{' '}
+                        {f.reachable && f.models.length > 0 && !s.providers.some((p) => p.baseUrl === f.baseUrl) && (
+                          <button
+                            className="link"
+                            onClick={() =>
+                              setAdding({
+                                prefill: { name: f.name, kind: 'openai-compatible', baseUrl: f.baseUrl, model: f.models[0] },
+                                models: f.models
+                              })
+                            }
+                          >
+                            Aggiungi
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted small">
+                    Per usare un modello locale installa Ollama o LM Studio, scarica un modello e avvia il servizio. Puoi anche
+                    aggiungere a mano un altro servizio compatibile su questo computer.
+                  </p>
+                </div>
+              )}
+              {(s.mode === 'cloud' || s.mode === 'combined') && !s.offlineMode && !s.online && (
+                <p className="banner banner-info">Il computer risulta offline: l’AI cloud riprenderà quando torna la connessione.</p>
+              )}
               {!s.encryption.available && (
                 <p className="banner banner-error" role="alert">
                   {s.encryption.reason} Le chiavi non possono essere salvate.
@@ -466,7 +550,7 @@ export function AiSettingsSection() {
 
               <div className="field-row">
                 <div className="field">
-                  <label htmlFor="ai-limit">Richieste cloud al giorno (massimo, prove di connessione incluse)</label>
+                  <label htmlFor="ai-limit">Richieste cloud al giorno (massimo, prove incluse; l’AI locale non ha limite)</label>
                   <input
                     id="ai-limit"
                     type="number"
@@ -476,7 +560,7 @@ export function AiSettingsSection() {
                     onBlur={(e) => Number(e.target.value) !== s.dailyLimit && void update({ aiDailyLimit: Number(e.target.value) })}
                   />
                   <p className="hint">
-                    Oggi: {plural(s.today.requests, 'richiesta', 'richieste')}, ne restano {s.today.remaining}.
+                    Oggi: {plural(s.today.requests, 'richiesta cloud', 'richieste cloud')}, ne restano {s.today.remaining}.
                     {s.today.cost !== null && ` Costo indicativo di oggi: ${money(s.today.cost)}.`}
                   </p>
                 </div>
@@ -495,7 +579,7 @@ export function AiSettingsSection() {
               </div>
               <label className="check">
                 <input type="checkbox" checked={s.fallbackToLocal} onChange={(e) => void update({ aiFallbackToLocal: e.target.checked })} /> Se
-                l’AI cloud non è disponibile usa i controlli locali (altrimenti le domande restano in attesa)
+                l’AI (locale o cloud) non è disponibile usa i controlli locali (altrimenti le domande restano in attesa)
               </label>
 
               <h3 className="subsection-title">Provider</h3>
@@ -546,11 +630,14 @@ export function AiSettingsSection() {
               {adding && (
                 <ProviderModal
                   initial={null}
-                  onClose={() => setAdding(false)}
+                  prefill={adding.prefill}
+                  models={adding.models}
+                  onClose={() => setAdding(null)}
                   onSaved={(next) => {
-                    setAdding(false)
+                    const wasLocal = adding.prefill?.baseUrl?.startsWith('http://')
+                    setAdding(null)
                     setStatus(next)
-                    toast('Provider aggiunto: ora salva la chiave e dai il consenso')
+                    toast(wasLocal ? 'Servizio locale aggiunto' : 'Provider aggiunto: se è un servizio cloud, salva la chiave e dai il consenso')
                   }}
                 />
               )}

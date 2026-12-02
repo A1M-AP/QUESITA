@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz e simulazioni d'esame.
 
-> Stato: **Milestone 4** (versione 0.4.0). Questo README descrive solo ciò che è realmente implementato.
+> Stato: **Milestone 5** (versione 0.5.0). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -26,7 +26,8 @@ risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz 
   esportazione di una copia del database.
 - Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore.
 - Funziona completamente offline. **Nessun dato viene inviato in rete** finché non attivi l'AI cloud
-  (vedi [Intelligenza artificiale](#intelligenza-artificiale-cloud)), che è disattivata per impostazione predefinita.
+  (vedi [Intelligenza artificiale](#intelligenza-artificiale)), che è disattivata per impostazione predefinita.
+  L'AI locale e la **modalità offline** permettono di usare l'AI senza Internet.
 
 ## Importazione da CSV e PDF
 
@@ -106,7 +107,32 @@ modificata: esito, eventuale risposta suggerita, spiegazione, fonti e revisioni 
 Le domande importate con versioni precedenti alla 0.3.0 vengono accodate al primo avvio; le segnalazioni
 dell'importazione (es. "DA VERIFICARE") sono disponibili solo per le domande importate dalla 0.3.0 in poi.
 
-## Intelligenza artificiale (cloud)
+## Intelligenza artificiale
+
+Quattro modalità, in **Impostazioni › Intelligenza artificiale**: *solo controlli locali* (predefinita, nessuna
+AI), *AI locale*, *AI cloud*, *AI locale, poi cloud* (il cloud si usa solo se il servizio locale non risponde).
+Se nessuna AI è disponibile si usano i controlli locali, salvo che tu lo disattivi.
+
+### AI locale
+
+- Funziona con i servizi che espongono l'API compatibile "Chat Completions" **su questo computer**, come
+  **Ollama** (`http://localhost:11434/v1`) e **LM Studio** (`http://localhost:1234/v1`). QUESITA non li installa e
+  non scarica modelli: installa il programma, scarica un modello e avvialo.
+- **Cerca AI locale** controlla questi indirizzi e mostra i modelli installati; **Aggiungi** precompila il provider.
+  Puoi anche aggiungere a mano un altro servizio su `localhost`.
+- I dati restano sul PC: niente chiave (facoltativa), niente consenso, nessun limite giornaliero e nessuna pausa
+  per le code lunghe. Prima di ogni uso QUESITA verifica che il servizio risponda; se è spento si passa al cloud
+  (modalità combinata) o ai controlli locali.
+- I modelli locali possono essere lenti senza scheda grafica: ogni verifica ha fino a 3 minuti. La qualità
+  dipende dal modello scelto; gli esiti seguono le stesse regole del cloud (mai "verificata" senza fonti).
+
+### Modalità offline
+
+Con **Modalità offline** attiva QUESITA non fa richieste verso Internet, anche se l'AI cloud è configurata: le
+domande usano l'AI locale o i controlli locali e la prova di connessione verso servizi cloud viene bloccata.
+Importazione, verifica manuale, copie di sicurezza e tutte le altre funzioni restano disponibili.
+
+### AI cloud
 
 In **Impostazioni › Intelligenza artificiale** puoi collegare uno o più servizi AI con la tua chiave. Nessun
 marchio o modello è fisso: scegli il tipo di API, l'indirizzo e il nome del modello.
@@ -135,8 +161,8 @@ marchio o modello è fisso: scegli il tipo di API, l'indirizzo e il nome del mod
   domande) mentre l'AI cloud è attiva, la coda **va in pausa** e mostra la stima prima di ripartire. Il pulsante
   **Verifica con AI (N)** nella pagina Verifiche, dopo una conferma con stima, accoda le domande non ancora
   valutate dall'AI o da te, entro il limite del giorno.
-- **Disponibilità e ripiego**: l'AI cloud si usa solo se è attiva, almeno un provider ha chiave e consenso, il
-  computer è online e il limite non è raggiunto. Si usa il primo provider pronto; se non risponde si passa al
+- **Disponibilità e ripiego**: l'AI cloud si usa solo se è attiva, la modalità offline è spenta, almeno un
+  provider ha chiave e consenso, il computer è online e il limite non è raggiunto. Si usa il primo provider pronto; se non risponde si passa al
   successivo. Se nessuno è disponibile si usano i controlli locali (oppure, se lo disattivi, le domande restano
   in attesa). Chiave rifiutata: il lavoro si ferma subito senza ripetere richieste; limiti del servizio, errori
   di rete o del server: nuovo tentativo con attese crescenti.
@@ -144,7 +170,7 @@ marchio o modello è fisso: scegli il tipo di API, l'indirizzo e il nome del mod
 
 ## Non ancora disponibile
 
-AI locale, quiz, ripasso e statistiche
+Quiz, ripasso e statistiche
 arrivano nelle milestone successive (vedi [Roadmap](#roadmap)). L'interfaccia non mostra pulsanti
 per queste funzioni.
 
@@ -295,8 +321,8 @@ della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verific
 | 1 | App desktop, navigazione, impostazioni, persistenza, gestione manuale di corsi, materie, esami, panieri e domande | **Completata** |
 | 2 | Importazione CSV e PDF con anteprima, revisione e risposte già presenti, file delle soluzioni | **Completata** |
 | 3 | Verifica automatica: coda, stati, fonti, revisione manuale | **Completata** |
-| 4 | Provider AI cloud e gestione sicura delle chiavi | **Completata** (da provare su Windows con una chiave reale) |
-| 5 | Provider AI locale opzionale e modalità offline completa | Da fare |
+| 4 | Provider AI cloud e gestione sicura delle chiavi | **Completata** (da provare con una chiave reale) |
+| 5 | Provider AI locale opzionale e modalità offline completa | **Completata** (da provare con Ollama o LM Studio reali) |
 | 6 | Quiz, ripasso, progressi, ripristino backup, rifinitura portable | Da fare |
 | 7 | Preparazione architetturale e documentazione per il SaaS | Da fare |
 

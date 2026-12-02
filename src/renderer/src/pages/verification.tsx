@@ -444,13 +444,13 @@ export function VerificationPage() {
             </strong>
             <p className="muted small">
               {summary.activeVerifier
-                ? `Modalità: ${summary.activeVerifier.mode === 'none' ? 'controlli locali, senza AI' : summary.activeVerifier.label === MODE_LABEL[summary.activeVerifier.mode] || summary.activeVerifier.label === 'AI cloud' ? MODE_LABEL[summary.activeVerifier.mode] : `${MODE_LABEL[summary.activeVerifier.mode]} (${summary.activeVerifier.label})`}.`
+                ? `Modalità: ${summary.activeVerifier.mode === 'none' ? 'controlli locali, senza AI' : summary.activeVerifier.label === MODE_LABEL[summary.activeVerifier.mode] || summary.activeVerifier.label.startsWith('AI ') ? MODE_LABEL[summary.activeVerifier.mode] : `${MODE_LABEL[summary.activeVerifier.mode]} (${summary.activeVerifier.label})`}.`
                 : 'Nessun verificatore disponibile.'}{' '}
               {summary.activeVerifier?.mode === 'none' &&
-                (ai?.mode === 'cloud' && ai.cloudUnavailableReason
-                  ? `AI cloud non disponibile ora: ${ai.cloudUnavailableReason}.`
+                (ai && ai.mode !== 'off' && (ai.localUnavailableReason || ai.cloudUnavailableReason)
+                  ? `AI non disponibile ora: ${[ai.mode !== 'cloud' && ai.localUnavailableReason, ai.mode !== 'local' && ai.cloudUnavailableReason].filter(Boolean).join('; ')}.`
                   : 'Senza AI le risposte non vengono confrontate con fonti: i controlli locali segnalano solo le domande da rivedere. Puoi configurare un provider AI nelle Impostazioni.')}
-              {summary.activeVerifier?.mode === 'cloud' &&
+              {(summary.activeVerifier?.mode === 'cloud' || summary.activeVerifier?.mode === 'local') &&
                 'Il modello valuta la risposta con le proprie conoscenze, senza fonti: controlla sempre gli esiti sul materiale del corso.'}
             </p>
           </div>
@@ -470,7 +470,7 @@ export function VerificationPage() {
                 Annulla quelle in attesa
               </button>
             )}
-            {ai?.cloudActive && ai.pendingForAi > 0 && ai.pendingToday > 0 && (
+            {(ai?.cloudActive || ai?.localActive) && ai.pendingForAi > 0 && ai.pendingToday > 0 && (
               <button className="btn btn-primary" onClick={() => setConfirmAi(true)}>
                 Verifica con AI ({ai.pendingForAi})
               </button>
@@ -571,7 +571,7 @@ export function VerificationPage() {
                     e potrai avviarle domani o alzando il limite nelle Impostazioni.
                   </p>
                 )}
-                <p>{estimateText(ai.pendingEstimate)}</p>
+                <p>{estimateText(ai.pendingEstimate, ai.localActive)}</p>
               </>
             }
             onCancel={() => setConfirmAi(false)}

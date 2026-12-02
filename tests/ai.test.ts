@@ -10,7 +10,7 @@ import { createVerificationService } from '../src/core/verification/service'
 import { basicVerifier } from '../src/core/verification/basicVerifier'
 import { AiCallError, createChat, type ChatFn } from '../src/core/ai/adapters'
 import { buildUserMessage, SYSTEM_PROMPT, toVerifierOutput } from '../src/core/ai/prompt'
-import { createCloudAi, estimateCloud, type SecretStore } from '../src/core/ai/cloudVerifier'
+import { createCloudAi, estimateCloud, probeLocal, type SecretStore } from '../src/core/ai/cloudVerifier'
 import { createAiSettingsService } from '../src/core/ai/settingsService'
 import { aiProvider, type AiProvider } from '../src/core/settings'
 import { TemporaryVerificationError, VerifierFailure, type VerificationInput } from '../src/core/verification/types'
@@ -163,7 +163,9 @@ describe('adattatori', () => {
   })
 })
 
-function cloudSetup(opts: { providers?: AiProvider[]; secrets?: Record<string, string>; chat?: (p: AiProvider) => ChatFn; online?: boolean } = {}) {
+function cloudSetup(
+  opts: { providers?: AiProvider[]; secrets?: Record<string, string>; chat?: (p: AiProvider) => ChatFn; online?: boolean; reachable?: () => boolean } = {}
+) {
   const t = tempDir()
   const { db } = openDatabase(join(t.dir, 'q.sqlite'))
   cleanups.push(() => {
@@ -182,11 +184,18 @@ function cloudSetup(opts: { providers?: AiProvider[]; secrets?: Record<string, s
     usage,
     isOnline: () => online,
     chat: (p) => (opts.chat ? opts.chat(p) : okChat),
+    probe: async () => ({ reachable: opts.reachable ? opts.reachable() : true, models: ['modello-locale'] }),
     now: () => new Date('2026-12-02T10:00:00')
   })
   const repo = new SqliteRepository(db)
   const verification = createVerificationService(new SqliteVerificationStore(db), repo, {
-    verifiers: () => (settings.get().aiMode === 'cloud' ? [cloud.verifier, basicVerifier] : [basicVerifier]),
+    verifiers: () => {
+      const m = settings.get().aiMode
+      const list = []
+      if (m === 'local' || m === 'combined') list.push(cloud.localVerifier)
+      if (m === 'cloud' || m === 'combined') list.push(cloud.verifier)
+      return [...list, basicVerifier]
+    },
     isPaused: () => settings.get().verificationPaused,
     retryBaseMs: 0
   })
@@ -215,21 +224,21 @@ function cloudSetup(opts: { providers?: AiProvider[]; secrets?: Record<string, s
 }
 
 describe('verificatore AI cloud', () => {
-  it('è disponibile solo con modalità cloud, chiave, consenso, connessione e limite residuo', () => {
+  it('è disponibile solo con modalità cloud, chiave, consenso, connessione e limite residuo', async () => {
     const s = cloudSetup()
-    expect(s.cloud.verifier.availability()).toEqual({ available: true })
+    expect(await s.cloud.verifier.availability()).toEqual({ available: true })
     s.setOnline(false)
-    expect(s.cloud.verifier.availability()).toMatchObject({ available: false, reason: 'computer offline' })
+    expect(await s.cloud.verifier.availability()).toMatchObject({ available: false, reason: 'computer offline' })
     s.setOnline(true)
     s.settings.update({ aiProviders: [provider({ consentAt: null })] })
-    expect(s.cloud.verifier.availability()).toMatchObject({ available: false })
+    expect(await s.cloud.verifier.availability()).toMatchObject({ available: false })
     expect(s.cloud.providerState(s.settings.get().aiProviders[0]!).missing).toContain('consenso all’invio non dato')
     s.settings.update({ aiProviders: [provider()] })
     s.secrets.delete('p1')
-    expect(s.cloud.verifier.availability()).toMatchObject({ available: false })
+    expect(await s.cloud.verifier.availability()).toMatchObject({ available: false })
     s.secrets.set('p1', 'chiave-segreta-0001')
     s.settings.update({ aiMode: 'off' })
-    expect(s.cloud.verifier.availability()).toMatchObject({ available: false, reason: 'AI cloud disattivata' })
+    expect(await s.cloud.verifier.availability()).toMatchObject({ available: false, reason: 'AI cloud disattivata' })
   })
 
   it('salva l’esito come verifica parziale, registra l’utilizzo e rispetta il limite giornaliero', async () => {
@@ -301,9 +310,9 @@ describe('verificatore AI cloud', () => {
 })
 
 describe('impostazioni AI', () => {
-  it('non restituisce mai la chiave e cambia indirizzo solo rinnovando consenso e chiave', () => {
+  it('non restituisce mai la chiave e cambia indirizzo solo rinnovando consenso e chiave', async () => {
     const s = cloudSetup()
-    const st = s.ai.status()
+    const st = await s.ai.status()
     expect(JSON.stringify(st)).not.toContain('chiave-segreta-0001')
     expect(st.providers[0]).toMatchObject({ hasKey: true, keyHint: '0001', state: { ready: true } })
 
@@ -329,13 +338,13 @@ describe('impostazioni AI', () => {
     for (let i = 0; i < 4; i++) s.mc(`Domanda ${i}?`)
     expect(s.ai.guardBulk()).toBe(false)
     // Attivando il cloud con 4 domande in coda (soglia 2) la coda va in pausa.
-    const st = s.ai.updateOptions({ aiMode: 'cloud' })
+    const st = await s.ai.updateOptions({ aiMode: 'cloud' })
     expect(s.settings.get().verificationPaused).toBe(true)
     expect(st.queued).toBe(4)
     expect(st.queuedEstimate.requests).toBe(4)
     expect(st.queuedEstimate.cost).toBeNull()
     // Conferma esplicita: le domande non valutate dall'AI vengono accodate entro il limite giornaliero (3) e la coda riparte.
-    expect(s.ai.status()).toMatchObject({ pendingForAi: 4, pendingToday: 3 })
+    expect(await s.ai.status()).toMatchObject({ pendingForAi: 4, pendingToday: 3 })
     expect(s.ai.verifyPending()).toBe(3)
     expect(s.settings.get().verificationPaused).toBe(false)
   })
@@ -344,5 +353,72 @@ describe('impostazioni AI', () => {
     expect(estimateCloud(10, provider()).cost).toBeNull()
     const e = estimateCloud(10, provider({ priceInputPerM: 1, priceOutputPerM: 5 }))
     expect(e.cost).toBeCloseTo((9000 * 1 + 6000 * 5) / 1_000_000)
+  })
+})
+
+describe('AI locale e modalità offline', () => {
+  const local = (over: Partial<AiProvider> = {}) =>
+    provider({ id: 'l1', name: 'Ollama', kind: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model: 'llama', consentAt: null, ...over })
+
+  it('un servizio locale non richiede chiave né consenso e viene usato solo se risponde', async () => {
+    let up = false
+    const s = cloudSetup({ providers: [local()], secrets: {}, reachable: () => up })
+    s.settings.update({ aiMode: 'local' })
+    expect(s.cloud.providerState(s.settings.get().aiProviders[0]!)).toEqual({ ready: true, missing: [] })
+    expect(await s.cloud.localVerifier.availability()).toMatchObject({ available: false, reason: expect.stringContaining('non risponde') })
+    up = true
+    // La sonda è in cache per qualche secondo: un nuovo verificatore la rifà subito.
+    const s2 = cloudSetup({ providers: [local()], secrets: {}, reachable: () => up })
+    s2.settings.update({ aiMode: 'local' })
+    expect(await s2.cloud.localVerifier.availability()).toEqual({ available: true })
+    const q = s2.mc()
+    await s2.verification.processNext()
+    const v = s2.verification.getForQuestion(q.id)
+    expect([v.state, v.current?.mode, v.current?.provider]).toEqual(['partial', 'local', 'Ollama'])
+    // Il limite giornaliero conta solo le richieste cloud.
+    expect(s2.cloud.remainingToday()).toBe(3)
+  })
+
+  it('modalità combinata: locale per primo, cloud se il locale è spento', async () => {
+    const s = cloudSetup({ providers: [local(), provider()], reachable: () => false })
+    s.settings.update({ aiMode: 'combined' })
+    const q = s.mc()
+    await s.verification.processNext()
+    expect(s.verification.getForQuestion(q.id).current?.mode).toBe('cloud')
+  })
+
+  it('la modalità offline blocca il cloud ma non il locale', async () => {
+    const s = cloudSetup({ providers: [local(), provider()] })
+    s.settings.update({ aiMode: 'combined', offlineMode: true })
+    expect(await s.cloud.verifier.availability()).toMatchObject({ available: false, reason: 'modalità offline attiva' })
+    expect(await s.cloud.localVerifier.availability()).toEqual({ available: true })
+    expect(await s.cloud.testProvider(provider())).toMatchObject({ ok: false })
+  })
+
+  it('con l’AI locale attiva le code lunghe non vanno in pausa e non c’è limite giornaliero', async () => {
+    const s = cloudSetup({ providers: [local(), provider()] })
+    s.settings.update({ aiMode: 'off' })
+    for (let i = 0; i < 5; i++) s.mc(`Domanda ${i}?`)
+    await s.ai.updateOptions({ aiMode: 'combined' })
+    expect(s.settings.get().verificationPaused).toBe(false)
+    const st = await s.ai.status()
+    expect(st).toMatchObject({ localActive: true, pendingForAi: 5, pendingToday: 5 })
+    expect(st.pendingEstimate.requests).toBe(0)
+    expect(s.ai.verifyPending()).toBe(5)
+  })
+
+  it('la sonda locale interroga solo indirizzi di questo computer', async () => {
+    const urls: string[] = []
+    const f = (async (u: string | URL | Request) => {
+      urls.push(String(u))
+      return json(200, { data: [{ id: 'llama3' }, { id: 'qwen' }] })
+    }) as typeof fetch
+    expect(await probeLocal('http://localhost:11434/v1/', f)).toEqual({ reachable: true, models: ['llama3', 'qwen'] })
+    expect(await probeLocal('https://api.example.test/v1', f)).toEqual({ reachable: false, models: [] })
+    expect(urls).toEqual(['http://localhost:11434/v1/models'])
+    const down = (async () => {
+      throw new TypeError('fetch failed')
+    }) as typeof fetch
+    expect(await probeLocal('http://127.0.0.1:1234/v1', down)).toEqual({ reachable: false, models: [] })
   })
 })
