@@ -6,12 +6,14 @@ import { NavContext, type Route } from './nav'
 import { DashboardPage } from './pages/dashboard'
 import { QuestionDetailPage, QuestionEditorPage, QuestionsPage } from './pages/questions'
 import { SettingsPage } from './pages/settings'
+import { ImportPage, ImportReviewPage } from './pages/import'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 
 const NAV_ITEMS: Array<{ label: string; route: Route; match: Route['page'][] }> = [
   { label: 'Dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
   { label: 'Corsi', route: { page: 'courses' }, match: ['courses', 'course', 'subject', 'paniere', 'new-question'] },
   { label: 'Domande', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
+  { label: 'Importa', route: { page: 'import' }, match: ['import', 'import-review'] },
   { label: 'Impostazioni', route: { page: 'settings' }, match: ['settings'] }
 ]
 
@@ -93,6 +95,10 @@ function Page({ route }: { route: Route }) {
       return <QuestionEditorPage key={`edit-${route.id}`} id={route.id} />
     case 'new-question':
       return <QuestionEditorPage key={`new-${route.paniereId}`} paniereId={route.paniereId} />
+    case 'import':
+      return <ImportPage key={route.paniereId ?? 'new'} paniereId={route.paniereId} />
+    case 'import-review':
+      return <ImportReviewPage key={route.batchId} batchId={route.batchId} />
     case 'settings':
       return <SettingsPage onThemeChange={applyTheme} />
   }

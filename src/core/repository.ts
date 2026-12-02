@@ -29,6 +29,15 @@ export type ValidExam = z.output<typeof examInput>
 export type ValidPaniere = z.output<typeof paniereInput>
 export type ValidQuestionFilter = z.output<typeof questionFilter>
 
+/** Provenienza di una domanda importata da file. */
+export interface QuestionProvenance {
+  origin: 'csv' | 'pdf'
+  batchId: Id
+  ref: string
+  confidence: number
+  extractedAnswer: string
+}
+
 export interface QuesitaRepository {
   listCourses(): Course[]
   getCourse(id: Id): Course | null
@@ -58,7 +67,9 @@ export interface QuesitaRepository {
 
   listQuestions(filter: ValidQuestionFilter): QuestionListItem[]
   getQuestion(id: Id): Question | null
-  createQuestion(input: ValidQuestionInput): Question
+  createQuestion(input: ValidQuestionInput, provenance?: QuestionProvenance): Question
+  /** Inserimento senza transazione propria, da usare dentro una transazione esterna. */
+  insertQuestion(input: ValidQuestionInput, provenance: QuestionProvenance): Id
   updateQuestion(id: Id, input: ValidQuestionInput): Question | null
   deleteQuestion(id: Id): boolean
 

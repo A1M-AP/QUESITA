@@ -89,6 +89,39 @@ export const MIGRATIONS: Migration[] = [
         updated_at TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 2,
+    name: 'importazione da file: lotti, provenienza e risposta trovata nel documento',
+    sql: `
+      CREATE TABLE import_batches (
+        id TEXT PRIMARY KEY,
+        paniere_id TEXT NOT NULL REFERENCES panieri(id) ON DELETE CASCADE,
+        file_name TEXT NOT NULL,
+        file_kind TEXT NOT NULL CHECK (file_kind IN ('csv', 'pdf')),
+        file_sha256 TEXT NOT NULL,
+        file_size INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft', 'committed', 'cancelled')),
+        -- Bozza in revisione (domande estratte, rapporto, stato CSV): permette di riprendere dopo un'interruzione.
+        draft_json TEXT,
+        summary_json TEXT,
+        -- Copia del file originale nella cartella dati, solo se l'utente ha scelto di archiviarla.
+        stored_file TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        committed_at TEXT
+      );
+      CREATE INDEX idx_import_batches_status ON import_batches(status);
+
+      ALTER TABLE questions ADD COLUMN source_batch_id TEXT REFERENCES import_batches(id) ON DELETE SET NULL;
+      -- Posizione nel file di origine, leggibile (es. "pag. 3, domanda 12" oppure "riga 14").
+      ALTER TABLE questions ADD COLUMN source_ref TEXT NOT NULL DEFAULT '';
+      -- Affidabilità dell'estrazione (0..1). Non è una verifica della risposta.
+      ALTER TABLE questions ADD COLUMN import_confidence REAL;
+      -- Risposta così come trovata nel documento al momento dell'importazione (mai modificata).
+      ALTER TABLE questions ADD COLUMN extracted_answer TEXT;
+      CREATE INDEX idx_questions_batch ON questions(source_batch_id);
+    `
   }
 ]
 

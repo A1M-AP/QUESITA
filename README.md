@@ -5,29 +5,79 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte e, nelle prossime versioni, verificarle ed esercitarsi con quiz e simulazioni d'esame.
 
-> Stato: **Milestone 1** (versione 0.1.0). Questo README descrive solo ciò che è realmente implementato.
+> Stato: **Milestone 2** (versione 0.2.0). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
 - Corsi, materie, esami (appelli con data) e panieri: creazione, modifica ed eliminazione con conferma
   che mostra cosa verrà eliminato insieme all'elemento.
-- Domande a scelta multipla (da 2 a 26 opzioni) e domande aperte, inserite manualmente.
+- Domande a scelta multipla (da 2 a 26 opzioni) e domande aperte, inserite manualmente o importate da file
+  (vedi [Importazione](#importazione-da-csv-e-pdf)).
 - **Risposta originale** separata da qualunque verifica: per la scelta multipla si marcano le opzioni
   indicate come corrette dalla fonte, per le domande aperte si scrive la risposta della fonte. Se la fonte
   non indica una risposta, la domanda resta salvabile e viene segnalata come "Non indicata".
 - Elenco delle domande con ricerca nel testo, nelle opzioni e nelle risposte, e filtri per corso, materia,
   paniere e tipo.
-- Dettaglio della domanda con risposta originale e un riquadro "Verifica" che dichiara esplicitamente che
-  la verifica non è ancora disponibile.
+- Dettaglio della domanda con risposta originale, un riquadro "Verifica" che dichiara esplicitamente che
+  la verifica non è ancora disponibile e, per le domande importate, la provenienza (file, pagina, lezione,
+  numero, affidabilità della lettura e risposta trovata nel documento).
 - Dashboard con conteggi reali, panieri recenti e prossimi esami.
 - Impostazioni: tema (sistema, chiaro, scuro), cartella dati, copie di sicurezza manuali e automatiche,
   esportazione di una copia del database.
 - Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore.
 - Funziona completamente offline. **Nessun dato viene inviato in rete.**
 
+## Importazione da CSV e PDF
+
+Da **Importa** (oppure dal pulsante "Importa da file" di un paniere) scegli il paniere di destinazione e il
+file. Niente viene salvato finché non confermi: prima vedi un'anteprima da controllare.
+
+- **Anteprima e revisione**: per ogni domanda trovata vedi tipo, testo, opzioni, risposta indicata dal
+  documento, posizione nel file (pagina, lezione e numero, oppure riga del CSV) e un'etichetta
+  sull'affidabilità della lettura. Puoi correggere testo, opzioni e risposta, cambiare il tipo ed escludere
+  le domande che non vuoi. I problemi sono evidenziati: in rosso quelli che impediscono l'importazione,
+  in giallo gli avvisi (risposta mancante, risposte in conflitto, divisione domanda/risposta stimata, risposta
+  segnalata come incerta dal documento…).
+- **Duplicati**: le domande già presenti nel paniere (stesso testo) sono escluse per impostazione predefinita.
+  Puoi importarle comunque come nuove; una domanda esistente non viene mai sovrascritta.
+- **Bozza salvata**: l'anteprima viene salvata automaticamente. Se chiudi l'app, la ritrovi in
+  **Importa › Importazioni da completare**.
+- **Conferma**: l'importazione avviene in un'unica operazione: o vengono salvate tutte le domande
+  selezionate, o nessuna.
+- **Provenienza**: ogni domanda importata ricorda file, posizione e la risposta così come era nel documento,
+  anche se poi la correggi. Facoltativamente puoi conservare una copia del file originale nella cartella dati
+  (`archivio\`).
+
+Formati riconosciuti:
+
+- **CSV** (separatore `;`, `,` o tabulazione; UTF-8 o Windows-1252, come i file salvati da Excel). Le colonne
+  vengono riconosciute dalle intestazioni (Domanda, A, B, C…, Risposta, Note, Tipo) e puoi cambiarne
+  l'assegnazione nell'anteprima. La risposta può essere una lettera, un numero o il testo dell'opzione.
+- **PDF con testo selezionabile**: domande numerate (`1.`, `1)`, `Domanda 1`, `DOMANDA 01 …`), opzioni con
+  lettera (`a)`, `B.`…) oppure senza lettera (righe che seguono una domanda terminata con `?` o `:`),
+  sezioni come "Lezione 002" con numerazione che riparte, risposte marcate (`✓`, `*`), righe "Risposta: B",
+  chiavi delle risposte a fine documento o per lezione ("L002 01 B 02 C"). Intestazioni e numeri di pagina
+  ripetuti vengono ignorati.
+- **File delle soluzioni**: dopo aver letto un paniere in PDF puoi aggiungere, nella stessa anteprima, un
+  documento con le soluzioni (PDF o `.txt`). Le soluzioni vengono associate per lezione e numero di domanda,
+  solo se anche il testo della domanda coincide; per le domande aperte la risposta viene separata dal testo
+  della domanda. Le spiegazioni finiscono nelle note e le risposte segnalate "DA VERIFICARE" o con `*` restano
+  evidenziate. Una risposta già presente non viene mai sostituita: se è diversa, la domanda viene segnalata.
+
+Limiti attuali:
+
+- **PDF scansionati**: senza testo selezionabile non è possibile leggere le domande, perché il riconoscimento
+  del testo (OCR) non è ancora disponibile. L'app lo segnala, indicando anche le singole pagine senza testo.
+- **PDF protetti da password** o danneggiati non vengono aperti (messaggio esplicito).
+- Limiti di dimensione: 10 MB per i CSV, 50 MB e 2000 pagine per i PDF, 5000 domande per importazione.
+- La lettura riconosce la **struttura** del documento: l'affidabilità indicata riguarda l'estrazione, non la
+  correttezza delle risposte, che restano "risposte originali" da verificare.
+- Il contenuto dei file è trattato solo come dato: eventuali istruzioni scritte nei documenti non vengono
+  eseguite.
+
 ## Non ancora disponibile
 
-Importazione da CSV e PDF, verifica automatica, provider AI cloud e locali, quiz, ripasso e statistiche
+Verifica automatica, provider AI cloud e locali, quiz, ripasso e statistiche
 arrivano nelle milestone successive (vedi [Roadmap](#roadmap)). L'interfaccia non mostra pulsanti
 per queste funzioni.
 
@@ -58,7 +108,7 @@ Comandi utili:
 
 ## Versione portable per Windows
 
-`npm run dist:win` produce `release\QUESITA-0.1.0-portable.exe`: un solo file, avviabile senza
+`npm run dist:win` produce `release\QUESITA-0.2.0-portable.exe`: un solo file, avviabile senza
 installazione e senza diritti di amministratore. Al primo avvio Windows SmartScreen può mostrare un
 avviso perché l'exe non è firmato digitalmente: scegli "Ulteriori informazioni" e poi "Esegui comunque".
 
@@ -78,6 +128,7 @@ La cartella in uso è indicata in **Impostazioni › Dati locali**, con un pulsa
 QUESITA\
   quesita.sqlite        database (domande, panieri, impostazioni)
   backup\               copie di sicurezza
+  archivio\             copie dei file importati (solo se lo scegli durante l'importazione)
   logs\quesita.log      registro tecnico: solo eventi ed errori, mai il testo delle domande
   electron\             cache interna dell'interfaccia
 ```
@@ -144,13 +195,18 @@ Scelte principali:
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
 
-### Modello dati (schema v1)
+### Modello dati (schema v2)
 
 ```
 courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
-                     1─* exams
+                     1─* exams       panieri 1─* import_batches 1─* questions (provenienza)
 app_settings (chiave/valore)        schema_migrations (versioni applicate)
 ```
+
+`import_batches` conserva le bozze di importazione e il riepilogo di quelle completate. Le domande importate
+hanno `source_batch_id`, `source_ref` (posizione nel file), `import_confidence` ed `extracted_answer`
+(risposta come trovata nel documento). L'aggiornamento da v1 a v2 è automatico, preceduto da una copia di
+sicurezza.
 
 Le cancellazioni sono a cascata, sempre precedute da una conferma con il riepilogo degli elementi coinvolti.
 `questions.original_answer_text` e `question_options.is_original_correct` contengono **solo** la risposta
@@ -161,7 +217,7 @@ della fonte: gli esiti di verifica avranno tabelle proprie (Milestone 3).
 | Milestone | Contenuto | Stato |
 | --- | --- | --- |
 | 1 | App desktop, navigazione, impostazioni, persistenza, gestione manuale di corsi, materie, esami, panieri e domande | **Completata** (da verificare su Windows) |
-| 2 | Importazione CSV e PDF con anteprima, revisione e risposte già presenti | Da fare |
+| 2 | Importazione CSV e PDF con anteprima, revisione e risposte già presenti, file delle soluzioni | **Completata** (da verificare su Windows) |
 | 3 | Verifica automatica: coda, stati, fonti, revisione manuale | Da fare |
 | 4 | Provider AI cloud e gestione sicura delle chiavi | Da fare |
 | 5 | Provider AI locale opzionale e modalità offline completa | Da fare |

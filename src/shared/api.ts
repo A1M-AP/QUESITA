@@ -6,6 +6,11 @@ import type { QuesitaService } from '../core/service'
 import type { AppSettings } from '../core/settings'
 import type { BackupInfo } from '../db/backups'
 import type { DataPaths } from '../main/paths'
+import type { ImportService } from '../core/import/service'
+import type { CsvRole } from '../core/import/types'
+import type { CandidateEdit } from '../core/import/service'
+
+type ImportView = ReturnType<ImportService['get']>
 
 export interface AppInfo {
   version: string
@@ -26,6 +31,17 @@ export interface AppMethods {
   /** Chiede dove salvare una copia del database. Restituisce null se l'utente annulla. */
   exportDatabase(): Promise<string | null>
   openDataFolder(): Promise<void>
+
+  /** Apre la scelta del file e crea una bozza di importazione. null se l'utente annulla. */
+  importChooseFile(paniereId: string, archiveOriginal: boolean): Promise<ImportView | null>
+  importAddSolutionsFile(batchId: string): Promise<ImportView | null>
+  importGet(batchId: string): ImportView
+  importListDrafts(): ReturnType<ImportService['listDrafts']>
+  importListRecent(): ReturnType<ImportService['listRecent']>
+  importUpdate(batchId: string, edits: CandidateEdit[]): ImportView
+  importSetCsvRoles(batchId: string, roles: CsvRole[]): ImportView
+  importCommit(batchId: string): ReturnType<ImportService['commit']>
+  importCancel(batchId: string): void
 }
 
 type ServiceApi = { [K in keyof QuesitaService]: QuesitaService[K] }

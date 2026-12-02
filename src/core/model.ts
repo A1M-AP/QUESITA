@@ -48,8 +48,8 @@ export interface Paniere extends Tracked {
 export const QUESTION_KINDS = ['multiple_choice', 'open'] as const
 export type QuestionKind = (typeof QUESTION_KINDS)[number]
 
-/** Provenienza della domanda. Le importazioni da file arriveranno nella Milestone 3. */
-export const QUESTION_ORIGINS = ['manual'] as const
+/** Provenienza della domanda. */
+export const QUESTION_ORIGINS = ['manual', 'csv', 'pdf'] as const
 export type QuestionOrigin = (typeof QUESTION_ORIGINS)[number]
 
 export interface QuestionOption {
@@ -76,6 +76,18 @@ export interface Question extends Tracked {
   notes: string
   origin: QuestionOrigin
   options: QuestionOption[]
+  /** Dati di provenienza per le domande importate da file. */
+  importInfo: QuestionImportInfo | null
+}
+
+export interface QuestionImportInfo {
+  batchId: string | null
+  fileName: string
+  /** Posizione leggibile nel file, es. "pag. 3, domanda 12". */
+  ref: string
+  confidence: number | null
+  /** Risposta come trovata nel documento ("" se assente). Resta invariata anche se poi la modifichi. */
+  extractedAnswer: string
 }
 
 /** Riepilogo usato negli elenchi, con il percorso Corso › Materia › Paniere. */
@@ -86,6 +98,7 @@ export interface QuestionListItem {
   subjectName: string
   courseName: string
   kind: QuestionKind
+  origin: QuestionOrigin
   text: string
   optionCount: number
   hasOriginalAnswer: boolean

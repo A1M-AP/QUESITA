@@ -7,6 +7,8 @@ export interface DataPaths {
   database: string
   backups: string
   logs: string
+  /** Copie dei file importati, solo se l'utente sceglie di archiviarle. */
+  archive: string
   /** Come è stata scelta la cartella, per mostrarlo nelle impostazioni. */
   mode: 'variabile-ambiente' | 'portable-accanto-exe' | 'profilo-utente'
 }
@@ -41,6 +43,7 @@ export function resolveDataPaths(opts: {
     database: join(root, 'quesita.sqlite'),
     backups: join(root, 'backup'),
     logs: join(root, 'logs'),
+    archive: join(root, 'archivio'),
     mode
   }
 }

@@ -17,6 +17,7 @@ import type {
   Subject,
   ValidQuestionInput
 } from '../core/model'
+import type { QuestionProvenance } from '../core/repository'
 import type {
   QuesitaRepository,
   ValidCourse,
@@ -352,7 +353,7 @@ export class SqliteRepository implements QuesitaRepository {
       params.push(like, like, like)
     }
     const sql = `
-      SELECT q.id, q.paniere_id, q.kind, q.text, q.original_answer_text, q.updated_at,
+      SELECT q.id, q.paniere_id, q.kind, q.origin, q.text, q.original_answer_text, q.updated_at,
              p.name AS paniere_name, s.name AS subject_name, c.name AS course_name,
              (SELECT COUNT(*) FROM question_options o WHERE o.question_id = q.id) AS option_count,
              (SELECT COUNT(*) FROM question_options o WHERE o.question_id = q.id AND o.is_original_correct = 1)
@@ -371,6 +372,7 @@ export class SqliteRepository implements QuesitaRepository {
       subjectName: str(r.subject_name),
       courseName: str(r.course_name),
       kind: str(r.kind) as QuestionKind,
+      origin: str(r.origin) as QuestionOrigin,
       text: str(r.text),
       optionCount: num(r.option_count),
       hasOriginalAnswer:
@@ -380,7 +382,11 @@ export class SqliteRepository implements QuesitaRepository {
   }
 
   getQuestion(id: Id): Question | null {
-    const r = this.one('SELECT * FROM questions WHERE id = ?', id)
+    const r = this.one(
+      `SELECT q.*, b.file_name AS batch_file_name FROM questions q
+       LEFT JOIN import_batches b ON b.id = q.source_batch_id WHERE q.id = ?`,
+      id
+    )
     if (!r) return null
     const options = this.all(
       'SELECT * FROM question_options WHERE question_id = ? ORDER BY position',
@@ -395,6 +401,16 @@ export class SqliteRepository implements QuesitaRepository {
       notes: str(r.notes),
       origin: str(r.origin) as QuestionOrigin,
       options,
+      importInfo:
+        str(r.origin) === 'manual'
+          ? null
+          : {
+              batchId: r.source_batch_id ? str(r.source_batch_id) : null,
+              fileName: str(r.batch_file_name),
+              ref: str(r.source_ref),
+              confidence: r.import_confidence === null || r.import_confidence === undefined ? null : Number(r.import_confidence),
+              extractedAnswer: str(r.extracted_answer)
+            },
       createdAt: str(r.created_at),
       updatedAt: str(r.updated_at)
     }
@@ -415,25 +431,39 @@ export class SqliteRepository implements QuesitaRepository {
     })
   }
 
-  createQuestion(input: ValidQuestionInput): Question {
+  createQuestion(input: ValidQuestionInput, provenance?: QuestionProvenance): Question {
+    const id = this.insertQuestion(input, provenance)
+    return this.getQuestion(id)!
+  }
+
+  /** Inserisce senza aprire una transazione propria (usato anche dentro l'importazione). */
+  insertQuestion(input: ValidQuestionInput, provenance?: QuestionProvenance): Id {
     const id = this.newId()
     const now = this.now()
-    transaction(this.db, () => {
+    const write = () => {
       this.run(
-        `INSERT INTO questions (id, paniere_id, kind, text, original_answer_text, notes, origin, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?)`,
+        `INSERT INTO questions (id, paniere_id, kind, text, original_answer_text, notes, origin,
+           source_batch_id, source_ref, import_confidence, extracted_answer, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         input.paniereId,
         input.kind,
         input.text,
         input.originalAnswerText,
         input.notes,
+        provenance?.origin ?? 'manual',
+        provenance?.batchId ?? null,
+        provenance?.ref ?? '',
+        provenance?.confidence ?? null,
+        provenance ? provenance.extractedAnswer : null,
         now,
         now
       )
       this.writeOptions(id, input)
-    })
-    return this.getQuestion(id)!
+    }
+    if (provenance) write()
+    else transaction(this.db, write)
+    return id
   }
 
   updateQuestion(id: Id, input: ValidQuestionInput): Question | null {

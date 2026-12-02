@@ -1,0 +1,136 @@
+/**
+ * Lettura dei file da importare (nel processo principale, solo in locale).
+ */
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { basename, extname } from 'node:path'
+import { UserFacingError } from '../core/errors'
+import { analyzeCsv, csvToCandidates } from '../core/import/csv'
+import { parseDocumentText } from '../core/import/textParser'
+import type { CsvState, DocumentReport, ImportCandidate, ImportFileKind } from '../core/import/types'
+import { extractPdfText, PdfReadError } from './pdfText'
+
+export const MAX_SIZE: Record<ImportFileKind, number> = {
+  csv: 10 * 1024 * 1024,
+  pdf: 50 * 1024 * 1024
+}
+
+export interface ReadFileResult {
+  fileName: string
+  fileKind: ImportFileKind
+  fileSha256: string
+  fileSize: number
+  data: Uint8Array
+  candidates: ImportCandidate[]
+  report: DocumentReport
+  csv: CsvState | null
+}
+
+/** Decodifica testo: UTF-8 se valido, altrimenti Windows-1252 (tipico dei CSV salvati da Excel). */
+export function decodeText(data: Uint8Array): { text: string; encoding: string } {
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(data), encoding: 'UTF-8' }
+  } catch {
+    return { text: new TextDecoder('windows-1252').decode(data), encoding: 'Windows-1252' }
+  }
+}
+
+export async function readImportFile(path: string): Promise<ReadFileResult> {
+  const ext = extname(path).toLowerCase()
+  const fileKind: ImportFileKind | null = ext === '.csv' || ext === '.txt' ? 'csv' : ext === '.pdf' ? 'pdf' : null
+  if (!fileKind) throw new UserFacingError('Formato non supportato: scegli un file .csv o .pdf.', 'validation')
+
+  const info = await stat(path)
+  if (info.size === 0) throw new UserFacingError('Il file è vuoto.', 'validation')
+  if (info.size > MAX_SIZE[fileKind]) {
+    throw new UserFacingError(
+      `Il file è troppo grande (${(info.size / 1024 / 1024).toFixed(1)} MB). Il limite per i ${fileKind.toUpperCase()} è ${MAX_SIZE[fileKind] / 1024 / 1024} MB.`,
+      'validation'
+    )
+  }
+  const data = new Uint8Array(await readFile(path))
+  const fileSha256 = createHash('sha256').update(data).digest('hex')
+  const base = { fileName: basename(path), fileKind, fileSha256, fileSize: data.length, data }
+
+  if (fileKind === 'csv') {
+    const { text, encoding } = decodeText(data)
+    if (text.includes('\u0000')) throw new UserFacingError('Il file non sembra un CSV di testo.', 'validation')
+    const csv = analyzeCsv(text)
+    const candidates = csvToCandidates(csv)
+    const notes = [`Codifica del testo: ${encoding}. Separatore: ${csv.delimiter === '\t' ? 'tabulazione' : `"${csv.delimiter}"`}.`]
+    if (!csv.hasHeader) notes.push('Nessuna intestazione riconosciuta: controlla la mappatura delle colonne.')
+    if (csv.rows.length === 0) throw new UserFacingError('Il CSV non contiene righe di dati.', 'validation')
+    return { ...base, candidates, csv, report: { pageCount: 0, pagesWithoutText: [], notes } }
+  }
+
+  let pdf
+  try {
+    pdf = await extractPdfText(data)
+  } catch (e) {
+    if (e instanceof PdfReadError) throw new UserFacingError(e.message, 'validation')
+    throw e
+  }
+  const doc = parseDocumentText(pdf.pages)
+  const notes = [...doc.notes]
+  if (pdf.pagesWithoutText.length === pdf.pageCount) {
+    throw new UserFacingError(
+      'Il PDF non contiene testo selezionabile: probabilmente è una scansione. Il riconoscimento del testo (OCR) non è ancora disponibile in questa versione, quindi nessuna domanda è stata letta.',
+      'validation'
+    )
+  }
+  if (pdf.pagesWithoutText.length > 0) {
+    notes.unshift(
+      `Pagine senza testo selezionabile, non lette (probabili scansioni; OCR non ancora disponibile): ${pdf.pagesWithoutText.join(', ')}.`
+    )
+  }
+  if (doc.candidates.length === 0) {
+    throw new UserFacingError(
+      'Nel PDF non sono state riconosciute domande numerate (es. "1." o "1)"). Controlla il formato del documento oppure usa un CSV.',
+      'validation'
+    )
+  }
+  return {
+    ...base,
+    candidates: doc.candidates,
+    csv: null,
+    report: { pageCount: pdf.pageCount, pagesWithoutText: pdf.pagesWithoutText, notes }
+  }
+}
+
+export interface SolutionsFileResult {
+  fileName: string
+  fileSha256: string
+  candidates: ImportCandidate[]
+}
+
+/** Legge un file delle soluzioni (PDF o testo) con lo stesso riconoscimento del paniere. */
+export async function readSolutionsFile(path: string): Promise<SolutionsFileResult> {
+  const ext = extname(path).toLowerCase()
+  if (ext !== '.pdf' && ext !== '.txt') {
+    throw new UserFacingError('Per le soluzioni scegli un file .pdf o .txt.', 'validation')
+  }
+  const info = await stat(path)
+  if (info.size === 0) throw new UserFacingError('Il file è vuoto.', 'validation')
+  if (info.size > MAX_SIZE.pdf) {
+    throw new UserFacingError(`Il file è troppo grande (limite ${MAX_SIZE.pdf / 1024 / 1024} MB).`, 'validation')
+  }
+  const data = new Uint8Array(await readFile(path))
+  const fileSha256 = createHash('sha256').update(data).digest('hex')
+  let pages
+  if (ext === '.txt') {
+    const { text } = decodeText(data)
+    if (text.includes('\u0000')) throw new UserFacingError('Il file non sembra un file di testo.', 'validation')
+    pages = [{ page: 1, lines: text.replace(/\r\n?/g, '\n').split('\n') }]
+  } else {
+    try {
+      pages = (await extractPdfText(data)).pages
+    } catch (e) {
+      if (e instanceof PdfReadError) throw new UserFacingError(e.message, 'validation')
+      throw e
+    }
+  }
+  const doc = parseDocumentText(pages)
+  // Un file .txt passato come solo testo non ha pagine: il riferimento resta alla domanda.
+  const candidates = ext === '.txt' ? doc.candidates.map((c) => ({ ...c, source: { ...c.source, page: undefined } })) : doc.candidates
+  return { fileName: basename(path), fileSha256, candidates }
+}

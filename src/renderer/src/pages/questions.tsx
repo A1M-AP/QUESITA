@@ -2,7 +2,7 @@
  * Domande: elenco con ricerca e filtri, editor e dettaglio.
  */
 import { useEffect, useState, type FormEvent } from 'react'
-import { optionLetter, type QuestionKind, type QuestionListItem } from '../../../core/model'
+import { optionLetter, type Question, type QuestionKind, type QuestionListItem } from '../../../core/model'
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, EmptyState, Field, LoadState, PageHeader, formatDateTime, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
@@ -457,7 +457,7 @@ export function QuestionDetailPage({ id }: { id: string }) {
                 { label: paniere.name, onClick: () => nav({ page: 'paniere', id: paniere.id }) }
               ]}
               title="Domanda"
-              subtitle={`${KIND_LABEL[q.kind]} · inserita manualmente · modificata ${formatDateTime(q.updatedAt)}`}
+              subtitle={`${KIND_LABEL[q.kind]} · ${q.origin === 'manual' ? 'inserita manualmente' : `importata da ${q.origin.toUpperCase()}`} · modificata ${formatDateTime(q.updatedAt)}`}
               actions={
                 <button className="btn btn-primary" onClick={() => nav({ page: 'edit-question', id: q.id })}>
                   Modifica
@@ -508,6 +508,8 @@ export function QuestionDetailPage({ id }: { id: string }) {
                 </section>
               </div>
 
+              {q.importInfo && <ImportInfoPanel q={q} />}
+
               {q.notes && (
                 <section className="panel">
                   <h2>Note personali</h2>
@@ -519,5 +521,48 @@ export function QuestionDetailPage({ id }: { id: string }) {
         )
       }}
     </LoadState>
+  )
+}
+
+/** Provenienza di una domanda importata: file, posizione, affidabilità dell'estrazione e risposta trovata. */
+function ImportInfoPanel({ q }: { q: Question }) {
+  const info = q.importInfo!
+  const current =
+    q.kind === 'open'
+      ? q.originalAnswerText.trim()
+      : q.options
+          .filter((o) => o.isOriginalCorrect)
+          .map((o) => optionLetter(o.position))
+          .join(', ')
+  const changed = current !== info.extractedAnswer.trim()
+  const level = info.confidence === null ? null : info.confidence >= 0.8 ? 'alta' : info.confidence >= 0.5 ? 'media' : 'bassa'
+  return (
+    <section className="panel">
+      <h2>Provenienza</h2>
+      <dl className="kv">
+        <dt>File</dt>
+        <dd>{info.fileName || 'non più disponibile'}</dd>
+        {info.ref && (
+          <>
+            <dt>Posizione</dt>
+            <dd>{info.ref}</dd>
+          </>
+        )}
+        {level && (
+          <>
+            <dt>Affidabilità della lettura</dt>
+            <dd>
+              {level} ({Math.round(info.confidence! * 100)}%)
+            </dd>
+          </>
+        )}
+        <dt>Risposta trovata nel documento</dt>
+        <dd className={q.kind === 'open' ? 'preserve' : undefined}>{info.extractedAnswer || 'nessuna'}</dd>
+      </dl>
+      {changed && (
+        <p className="muted small">La risposta originale è stata corretta a mano rispetto a quella trovata nel documento.</p>
+      )}
+      <p className="muted small">L’affidabilità riguarda la lettura del file, non la correttezza della risposta.</p>
+    </section>
   )
 }

@@ -9,6 +9,11 @@ import { SqliteRepository } from '../db/sqliteRepository'
 import { SettingsStore } from '../db/settingsStore'
 import { autoBackupIfDue, createBackup, listBackups } from '../db/backups'
 import { resolveDataPaths } from './paths'
+import { SqliteImportStore } from '../db/importStore'
+import { createImportService } from '../core/import/service'
+import { readImportFile, readSolutionsFile } from './importFiles'
+import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { createLogger } from './log'
 import { IPC_CHANNEL, type ApiResult, type AppMethods } from '../shared/api'
 
@@ -81,8 +86,11 @@ function toResult(e: unknown): ApiResult<never> {
 
 function registerIpc(result: OpenResult): void {
   const db = result.db
-  const service = createService(new SqliteRepository(db))
+  const repository = new SqliteRepository(db)
+  const service = createService(repository)
   const settings = new SettingsStore(db)
+  const importStore = new SqliteImportStore(db)
+  const imports = createImportService(importStore, repository)
 
   const appMethods: AppMethods = {
     appInfo: () => ({
@@ -111,6 +119,82 @@ function registerIpc(result: OpenResult): void {
     openDataFolder: async () => {
       const err = await shell.openPath(paths.root)
       if (err) throw new UserFacingError(`Impossibile aprire la cartella: ${err}`, 'not_found')
+    },
+
+    importChooseFile: async (paniereId, archiveOriginal) => {
+      if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
+      service.getPaniere(paniereId)
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Scegli il file da importare',
+        properties: ['openFile'],
+        filters: [
+          { name: 'Domande (CSV o PDF)', extensions: ['csv', 'pdf', 'txt'] },
+          { name: 'CSV', extensions: ['csv', 'txt'] },
+          { name: 'PDF', extensions: ['pdf'] }
+        ]
+      })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const file = await readImportFile(choice.filePaths[0])
+      const previous = imports.findPrevious(paniereId, file.fileSha256)
+      if (previous) {
+        file.report.notes.unshift(
+          `Questo file è già stato importato in questo paniere il ${new Date(previous.committedAt ?? previous.createdAt).toLocaleDateString('it-IT')}: le domande già presenti sono segnalate come duplicati.`
+        )
+      }
+      const view = imports.start({
+        paniereId,
+        fileName: file.fileName,
+        fileKind: file.fileKind,
+        fileSha256: file.fileSha256,
+        fileSize: file.fileSize,
+        candidates: file.candidates,
+        report: file.report,
+        csv: file.csv,
+        archiveOriginal: archiveOriginal === true
+      })
+      if (archiveOriginal === true) {
+        const name = `${file.fileSha256}.${file.fileKind}`
+        await mkdir(paths.archive, { recursive: true })
+        const target = join(paths.archive, name)
+        if (!existsSync(target)) await copyFile(choice.filePaths[0], target)
+        importStore.setStoredFile(view.batch.id, name)
+      }
+      log.info(`Bozza di importazione creata (${file.fileKind}, ${file.candidates.length} elementi)`)
+      return imports.get(view.batch.id)
+    },
+    importAddSolutionsFile: async (id) => {
+      imports.get(id)
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Scegli il file delle soluzioni',
+        properties: ['openFile'],
+        filters: [{ name: 'Soluzioni (PDF o testo)', extensions: ['pdf', 'txt'] }]
+      })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const file = await readSolutionsFile(choice.filePaths[0])
+      const view = imports.addSolutions(id, file)
+      log.info(`File delle soluzioni collegato (${file.candidates.length} elementi)`)
+      return view
+    },
+    importGet: (id) => imports.get(id),
+    importListDrafts: () => imports.listDrafts(),
+    importListRecent: () => imports.listRecent(),
+    importUpdate: (id, edits) => imports.update(id, edits),
+    importSetCsvRoles: (id, roles) => imports.setCsvRoles(id, roles),
+    importCommit: (id) => {
+      const r = imports.commit(id)
+      log.info(`Importazione completata: ${r.summary.imported} domande`)
+      return r
+    },
+    importCancel: (id) => {
+      const batch = imports.get(id).batch
+      imports.cancel(id)
+      // Elimina la copia archiviata se nessun'altra importazione la usa.
+      if (batch.storedFile) {
+        const stillUsed = db
+          .prepare("SELECT COUNT(*) n FROM import_batches WHERE stored_file = ? AND status != 'cancelled'")
+          .get(batch.storedFile) as { n: number }
+        if (stillUsed.n === 0) void rm(join(paths.archive, batch.storedFile), { force: true })
+      }
     }
   }
 

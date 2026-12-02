@@ -464,6 +464,9 @@ export function PanierePage({ id }: { id: string }) {
                 <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}>
                   Nuova domanda
                 </button>
+                <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}>
+                  Importa da file
+                </button>
                 <button className="btn" onClick={() => setEditPaniere(true)}>
                   Modifica
                 </button>
@@ -506,11 +509,16 @@ export function PanierePage({ id }: { id: string }) {
                 ) : (
                   <EmptyState
                     title="Il paniere è vuoto"
-                    text="Inserisci le domande manualmente. L’importazione da CSV e PDF arriverà con la prossima milestone."
+                    text="Inserisci le domande a mano oppure importale da un file CSV o PDF."
                     action={
-                      <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}>
-                        Aggiungi la prima domanda
-                      </button>
+                      <div className="actions">
+                        <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}>
+                          Aggiungi la prima domanda
+                        </button>
+                        <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}>
+                          Importa da file
+                        </button>
+                      </div>
                     }
                   />
                 )
