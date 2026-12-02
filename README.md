@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: **Milestone 6** (versione 0.6.0). Questo README descrive solo ciò che è realmente implementato.
+> Stato: **Milestone 7** (versione 0.7.0), tutte le milestone previste sono completate. Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -210,7 +210,7 @@ Comandi utili:
 | Comando | Cosa fa |
 | --- | --- |
 | `npm run dev` | Avvia l'app con ricaricamento automatico |
-| `npm test` | Esegue i test (dominio, migrazioni, persistenza, copie di sicurezza) |
+| `npm test` | Esegue i test (dominio, migrazioni, persistenza, copie di sicurezza, confini tra i livelli) |
 | `npm run typecheck` | Controllo dei tipi TypeScript |
 | `npm run build` | Compila l'app in `out/` |
 | `npm run dist:win` | Crea l'exe portable e la versione zip in `release/` (da eseguire su Windows) |
@@ -219,9 +219,9 @@ Comandi utili:
 
 `npm run dist:win` produce due versioni, entrambe senza installazione e senza diritti di amministratore:
 
-- `release\QUESITA-0.6.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.7.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.6.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.7.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Le due versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un
@@ -327,13 +327,19 @@ src/
 tests/       test automatici (Vitest).
 ```
 
+I confini tra i livelli sono controllati da un test (`tests/architecture.test.ts`): il dominio non può importare
+Electron, il database o il file system, e l'interfaccia non può usare Node.js. Come questa struttura può
+evolvere verso un servizio online è descritto in [docs/EVOLUZIONE-SAAS.md](docs/EVOLUZIONE-SAAS.md).
+
 Scelte principali:
 
 - **Electron + TypeScript + React**: un solo linguaggio in tutto il progetto ed exe portable nativo.
-  Il dominio in `src/core` potrà essere riusato da un futuro backend SaaS.
+  Il dominio in `src/core` potrà essere riusato da un futuro backend SaaS (vedi
+  [Evoluzione verso il SaaS](docs/EVOLUZIONE-SAAS.md)).
 - **SQLite (`node:sqlite`)**: database locale in un unico file, senza moduli nativi da compilare.
-  Il dominio dipende solo dall'interfaccia `QuesitaRepository`, quindi un futuro database remoto si
-  aggiunge con un nuovo adattatore.
+  Il dominio dipende solo dalle interfacce di persistenza (`QuesitaRepository` e gli store di import, verifica e
+  quiz). Oggi sono sincrone come `node:sqlite`; un database remoto richiederà di renderle asincrone e poi un
+  nuovo adattatore.
 - **Identificativi UUID** e date ISO 8601: stabili e pronti per una futura sincronizzazione.
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
@@ -378,7 +384,7 @@ della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verific
 | 4 | Provider AI cloud e gestione sicura delle chiavi | **Completata** (da provare con una chiave reale) |
 | 5 | Provider AI locale opzionale e modalità offline completa | **Completata** (da provare con Ollama o LM Studio reali) |
 | 6 | Quiz, ripasso, progressi, ripristino backup, cancellazione dati, versione zip | **Completata** |
-| 7 | Preparazione architetturale e documentazione per il SaaS | Da fare |
+| 7 | Preparazione architetturale e documentazione per il SaaS (confini verificati da test, percorso documentato; nessuna funzione SaaS implementata) | **Completata** |
 
 ## Licenza
 
