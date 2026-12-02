@@ -6,6 +6,7 @@ import { getSchemaVersion, openDatabase, SchemaTooNewError } from '../src/db/dat
 import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../src/db/migrations'
 import { autoBackupIfDue, createBackup, listBackups, pruneAutomaticBackups } from '../src/db/backups'
 import { SettingsStore } from '../src/db/settingsStore'
+import { DEFAULT_SETTINGS } from '../src/core/settings'
 import { openService, seed, tempDir } from './helpers'
 
 let cleanup: () => void = () => {}
@@ -148,11 +149,12 @@ describe('impostazioni', () => {
     cleanup = t.cleanup
     const { db } = openService(join(t.dir, 'q.sqlite'))
     const store = new SettingsStore(db)
-    expect(store.get()).toEqual({ theme: 'system', keepBackups: 10, verificationPaused: false })
+    expect(store.get()).toEqual(DEFAULT_SETTINGS)
+    expect(DEFAULT_SETTINGS.aiMode).toBe('off')
     expect(store.update({ theme: 'dark' }).theme).toBe('dark')
     expect(() => store.update({ theme: 'viola' })).toThrow()
     db.prepare("UPDATE app_settings SET value = '{rotto' WHERE key = 'keepBackups'").run()
-    expect(store.get()).toEqual({ theme: 'dark', keepBackups: 10, verificationPaused: false })
+    expect(store.get()).toEqual({ ...DEFAULT_SETTINGS, theme: 'dark' })
     db.close()
   })
 })

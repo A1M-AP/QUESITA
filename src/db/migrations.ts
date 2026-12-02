@@ -185,6 +185,21 @@ export const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX idx_verification_sources_verification ON verification_sources(verification_id);
     `
+  },
+  {
+    version: 4,
+    name: 'utilizzo dei provider AI: richieste e token per giorno (nessun contenuto)',
+    sql: `
+      CREATE TABLE ai_usage (
+        day TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 0,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        errors INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, provider_id)
+      );
+    `
   }
 ]
 

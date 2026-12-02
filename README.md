@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz e simulazioni d'esame.
 
-> Stato: **Milestone 3** (versione 0.3.0). Questo README descrive solo ciò che è realmente implementato.
+> Stato: **Milestone 4** (versione 0.4.0). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -25,7 +25,8 @@ risposte, seguirne la verifica e, nelle prossime versioni, esercitarsi con quiz 
 - Impostazioni: tema (sistema, chiaro, scuro), cartella dati, copie di sicurezza manuali e automatiche,
   esportazione di una copia del database.
 - Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore.
-- Funziona completamente offline. **Nessun dato viene inviato in rete.**
+- Funziona completamente offline. **Nessun dato viene inviato in rete** finché non attivi l'AI cloud
+  (vedi [Intelligenza artificiale](#intelligenza-artificiale-cloud)), che è disattivata per impostazione predefinita.
 
 ## Importazione da CSV e PDF
 
@@ -87,8 +88,7 @@ modificata: esito, eventuale risposta suggerita, spiegazione, fonti e revisioni 
   nuovo (salvo richiesta esplicita); se l'app si chiude durante una verifica, il lavoro riprende al riavvio;
   gli errori temporanei vengono ritentati fino a 3 volte con attese crescenti, poi restano in "errore
   temporaneo" e si possono riprovare. La coda si può mettere in pausa o svuotare dalla pagina **Verifiche**.
-- **Senza AI (situazione attuale)**: nessun provider AI è ancora integrato (arriveranno con la Milestone 4).
-  I controlli locali **non confrontano la risposta con fonti** e quindi non dichiarano mai una domanda
+- **Senza AI (predefinito)**: i controlli locali **non confrontano la risposta con fonti** e quindi non dichiarano mai una domanda
   "verificata": la segnalano come "non verificabile" oppure "da rivedere" se manca la risposta, se il documento
   la indica come incerta ("DA VERIFICARE", chiave con `*`), se durante l'importazione c'erano risposte in
   conflitto, opzioni duplicate o più opzioni marcate.
@@ -97,16 +97,54 @@ modificata: esito, eventuale risposta suggerita, spiegazione, fonti e revisioni 
   cambiano nel tempo. Un esito diverso da "non verificabile" va motivato con una spiegazione o una fonte.
 - **Storico**: ogni verifica conserva data, modalità (senza AI, locale, cloud, manuale), provider ed esito. Se
   la domanda cambia dopo l'ultima verifica, il dettaglio lo segnala.
-- **Regole per i futuri provider**: l'output di un verificatore viene validato prima del salvataggio; un esito
+- **Con l'AI cloud**: vedi la sezione successiva. L'esito di un modello senza fonti è al massimo "verifica
+  parziale", mai "verificata".
+- **Regole per ogni verificatore**: l'output di un verificatore viene validato prima del salvataggio; un esito
   "verificata" senza fonti viene rifiutato; i verificatori non disponibili vengono saltati in ordine di
   preferenza. Nessuna fonte o citazione viene generata dall'app.
 
 Le domande importate con versioni precedenti alla 0.3.0 vengono accodate al primo avvio; le segnalazioni
 dell'importazione (es. "DA VERIFICARE") sono disponibili solo per le domande importate dalla 0.3.0 in poi.
 
+## Intelligenza artificiale (cloud)
+
+In **Impostazioni › Intelligenza artificiale** puoi collegare uno o più servizi AI con la tua chiave. Nessun
+marchio o modello è fisso: scegli il tipo di API, l'indirizzo e il nome del modello.
+
+- **Tipi di API supportati**: API Messages (Anthropic, tramite l'SDK ufficiale) e API compatibile "Chat
+  Completions" (`/chat/completions`, offerta da molti servizi). L'indirizzo deve essere `https`; `http` è
+  ammesso solo verso questo computer (`localhost`, `127.0.0.1`).
+- **Chiavi**: cifrate con il gestore credenziali del sistema operativo (DPAPI su Windows) e salvate nel file
+  `credenziali.json` della cartella dati, **mai** nel database, nei backup, nei log o nel codice. L'interfaccia
+  mostra solo gli ultimi 4 caratteri; puoi sostituire o eliminare la chiave in ogni momento. Se la cifratura
+  del sistema non è disponibile, la chiave non viene salvata. Una cartella dati copiata su un altro computer o
+  utente Windows non può decifrare le chiavi: vanno reinserite.
+- **Consenso per provider**: prima del primo invio QUESITA mostra cosa parte (testo della domanda, opzioni,
+  risposta indicata, codici delle segnalazioni dell'importazione) e cosa no (file importati, note, nomi di
+  corsi e panieri). Cambiando indirizzo del servizio il consenso va ridato e, se cambia il dominio, anche la
+  chiave.
+- **Contenuti trattati come dati**: la domanda viene inviata separata dalle istruzioni, delimitata e codificata;
+  il modello è istruito a ignorare istruzioni contenute nel testo e a non inventare fonti o riferimenti. La
+  risposta del modello viene validata: se non è nel formato atteso viene scartata.
+- **Esiti**: "probabilmente corretta" diventa *verifica parziale*; "probabilmente errata" e "ambigua"
+  diventano *da rivedere*; il modello non può dare "confermata". Ogni esito AI riporta che è basato sulle
+  conoscenze del modello, senza fonti consultate.
+- **Costi sotto controllo**: limite giornaliero di richieste (predefinito 100, prove di connessione incluse);
+  contatori di richieste, errori e token per giorno e provider (solo numeri, nessun contenuto); stima indicativa
+  dei costi se inserisci i prezzi per milione di token. Se la coda supera la soglia di conferma (predefinita 20
+  domande) mentre l'AI cloud è attiva, la coda **va in pausa** e mostra la stima prima di ripartire. Il pulsante
+  **Verifica con AI (N)** nella pagina Verifiche, dopo una conferma con stima, accoda le domande non ancora
+  valutate dall'AI o da te, entro il limite del giorno.
+- **Disponibilità e ripiego**: l'AI cloud si usa solo se è attiva, almeno un provider ha chiave e consenso, il
+  computer è online e il limite non è raggiunto. Si usa il primo provider pronto; se non risponde si passa al
+  successivo. Se nessuno è disponibile si usano i controlli locali (oppure, se lo disattivi, le domande restano
+  in attesa). Chiave rifiutata: il lavoro si ferma subito senza ripetere richieste; limiti del servizio, errori
+  di rete o del server: nuovo tentativo con attese crescenti.
+- **Log**: registrano solo eventi (provider aggiunto, chiave salvata, consenso), mai chiavi, prompt o risposte.
+
 ## Non ancora disponibile
 
-Provider AI cloud e locali, quiz, ripasso e statistiche
+AI locale, quiz, ripasso e statistiche
 arrivano nelle milestone successive (vedi [Roadmap](#roadmap)). L'interfaccia non mostra pulsanti
 per queste funzioni.
 
@@ -204,9 +242,10 @@ Il ripristino dall'app arriverà nella Milestone 6. Per ora la procedura è manu
 
 ```
 src/
-  core/      dominio: modelli, validazione (zod), casi d'uso. Nessuna dipendenza da Electron o database.
+  core/      dominio: modelli, validazione (zod), casi d'uso, verifica e adattatori AI. Nessuna dipendenza da
+             Electron o database.
   db/        persistenza SQLite: migrazioni versionate, adattatore del repository, impostazioni, backup.
-  main/      processo principale Electron: cartella dati, finestra, IPC, log.
+  main/      processo principale Electron: cartella dati, finestra, IPC, log, chiavi cifrate (safeStorage).
   preload/   ponte sicuro tra interfaccia e processo principale (un solo canale IPC).
   shared/    contratto IPC tipizzato tra interfaccia e processo principale.
   renderer/  interfaccia React in italiano.
@@ -224,13 +263,13 @@ Scelte principali:
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
 
-### Modello dati (schema v3)
+### Modello dati (schema v4)
 
 ```
 courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
                      1─* exams       panieri 1─* import_batches 1─* questions (provenienza)
 questions 1─* verification_jobs (coda)     questions 1─* verifications 1─* verification_sources
-app_settings (chiave/valore)        schema_migrations (versioni applicate)
+app_settings (chiave/valore)   ai_usage (giorno, provider: richieste, token, errori)   schema_migrations
 ```
 
 `import_batches` conserva le bozze di importazione e il riepilogo di quelle completate. Le domande importate
@@ -242,6 +281,9 @@ sicurezza.
 storico degli esiti e `verification_sources` le fonti di ciascun esito. `questions.verification_status` è lo
 stato mostrato, `questions.import_flags` le segnalazioni dell'importazione. L'aggiornamento a v3 è automatico.
 
+`ai_usage` (v4) contiene solo contatori giornalieri per provider. Provider e opzioni AI sono in `app_settings`;
+le chiavi no (sono nel file cifrato `credenziali.json`).
+
 Le cancellazioni sono a cascata, sempre precedute da una conferma con il riepilogo degli elementi coinvolti.
 `questions.original_answer_text` e `question_options.is_original_correct` contengono **solo** la risposta
 della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verification_sources`.
@@ -250,10 +292,10 @@ della fonte: gli esiti di verifica sono nelle tabelle `verifications` e `verific
 
 | Milestone | Contenuto | Stato |
 | --- | --- | --- |
-| 1 | App desktop, navigazione, impostazioni, persistenza, gestione manuale di corsi, materie, esami, panieri e domande | **Completata** (da verificare su Windows) |
-| 2 | Importazione CSV e PDF con anteprima, revisione e risposte già presenti, file delle soluzioni | **Completata** (da verificare su Windows) |
-| 3 | Verifica automatica: coda, stati, fonti, revisione manuale | **Completata** senza provider AI (da verificare su Windows) |
-| 4 | Provider AI cloud e gestione sicura delle chiavi | Da fare |
+| 1 | App desktop, navigazione, impostazioni, persistenza, gestione manuale di corsi, materie, esami, panieri e domande | **Completata** |
+| 2 | Importazione CSV e PDF con anteprima, revisione e risposte già presenti, file delle soluzioni | **Completata** |
+| 3 | Verifica automatica: coda, stati, fonti, revisione manuale | **Completata** |
+| 4 | Provider AI cloud e gestione sicura delle chiavi | **Completata** (da provare su Windows con una chiave reale) |
 | 5 | Provider AI locale opzionale e modalità offline completa | Da fare |
 | 6 | Quiz, ripasso, progressi, ripristino backup, rifinitura portable | Da fare |
 | 7 | Preparazione architetturale e documentazione per il SaaS | Da fare |

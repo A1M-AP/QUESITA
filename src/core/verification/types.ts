@@ -156,7 +156,9 @@ export const verifierOutput = z
       )
       .max(20)
       .default([]),
-    model: z.string().max(200).default('')
+    model: z.string().max(200).default(''),
+    /** Nome del provider effettivamente usato, se il verificatore ne gestisce più di uno. */
+    provider: z.string().max(200).optional()
   })
   .superRefine((o, ctx) => {
     // Un esito positivo o negativo senza alcuna fonte non può essere "verificato".
@@ -169,10 +171,24 @@ export const verifierOutput = z
   })
 export type VerifierOutput = z.output<typeof verifierOutput>
 
-/** Errore temporaneo (rete, limiti, timeout): il lavoro verrà ritentato. */
-export class TemporaryVerificationError extends Error {
-  constructor(message: string) {
+/**
+ * Errore di un verificatore con un messaggio leggibile dall'utente (mai dati sensibili).
+ * retryable=false: inutile ritentare (es. chiave rifiutata), il lavoro va subito in errore.
+ */
+export class VerifierFailure extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean
+  ) {
     super(message)
+    this.name = 'VerifierFailure'
+  }
+}
+
+/** Errore temporaneo (rete, limiti, timeout): il lavoro verrà ritentato. */
+export class TemporaryVerificationError extends VerifierFailure {
+  constructor(message: string) {
+    super(message, true)
     this.name = 'TemporaryVerificationError'
   }
 }

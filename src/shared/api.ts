@@ -11,6 +11,28 @@ import type { CsvRole } from '../core/import/types'
 import type { CandidateEdit } from '../core/import/service'
 import type { QuestionVerificationView } from '../core/verification/service'
 import type { ManualReviewInput, QueueSummary } from '../core/verification/types'
+import type { AiSettingsService } from '../core/ai/settingsService'
+import type { AiMode, ProviderKind } from '../core/settings'
+
+export type AiStatus = ReturnType<AiSettingsService['status']>
+
+export interface ProviderForm {
+  id?: string
+  name: string
+  kind: ProviderKind
+  baseUrl: string
+  model: string
+  enabled?: boolean
+  priceInputPerM?: number | null
+  priceOutputPerM?: number | null
+}
+
+export interface AiOptions {
+  aiMode: AiMode
+  aiFallbackToLocal: boolean
+  aiDailyLimit: number
+  aiBulkThreshold: number
+}
 
 type ImportView = ReturnType<ImportService['get']>
 
@@ -54,6 +76,20 @@ export interface AppMethods {
   verificationSetPaused(paused: boolean): Promise<QueueSummary>
   verificationCancelQueued(): Promise<QueueSummary>
   verificationRetryFailed(): Promise<QueueSummary>
+
+  /** Configurazione AI: provider, chiavi (solo presenza e ultimi caratteri), consenso, utilizzo e stime. */
+  aiStatus(): AiStatus
+  aiUpdateOptions(patch: Partial<AiOptions>): AiStatus
+  aiSaveProvider(input: ProviderForm): AiStatus
+  aiDeleteProvider(id: string): AiStatus
+  aiMoveProvider(id: string, dir: 'up' | 'down'): AiStatus
+  /** La chiave va solo dall'interfaccia al processo principale, mai indietro. */
+  aiSetKey(id: string, key: string): AiStatus
+  aiDeleteKey(id: string): AiStatus
+  aiSetConsent(id: string, given: boolean): AiStatus
+  aiTestProvider(id: string): Promise<{ ok: boolean; message: string; model: string }>
+  /** Accoda per l'AI cloud le domande non ancora valutate dall'AI o dall'utente. */
+  aiVerifyPending(): Promise<number>
 }
 
 type ServiceApi = { [K in keyof QuesitaService]: QuesitaService[K] }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createService } from '../core/service'
@@ -20,6 +20,11 @@ import { createVerificationService } from '../core/verification/service'
 import { basicVerifier } from '../core/verification/basicVerifier'
 import { createRunner, type Runner } from './verificationRunner'
 import { IPC_CHANNEL, type ApiResult, type AppMethods } from '../shared/api'
+import { createSecretStore } from './secretStore'
+import { SqliteAiUsageStore } from '../db/aiUsageStore'
+import { createCloudAi, estimateCloud } from '../core/ai/cloudVerifier'
+import { createAiSettingsService } from '../core/ai/settingsService'
+import { PROTECTED_SETTINGS } from '../core/settings'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -94,16 +99,41 @@ function registerIpc(result: OpenResult): void {
   const repository = new SqliteRepository(db)
   const settings = new SettingsStore(db)
   const isPaused = () => settings.get().verificationPaused
-  // Verificatori in ordine di preferenza. I provider AI si aggiungeranno qui (Milestone 4 e 5).
+  const aiUsage = new SqliteAiUsageStore(db)
+  const secrets = createSecretStore(paths.secrets, { allowWeakBackend: !app.isPackaged })
+  const cloud = createCloudAi({
+    settings: () => settings.get(),
+    secrets,
+    usage: aiUsage,
+    isOnline: () => net.isOnline()
+  })
+  // Verificatori in ordine di preferenza, secondo le impostazioni correnti.
   const verification = createVerificationService(new SqliteVerificationStore(db), repository, {
-    verifiers: [basicVerifier],
+    verifiers: () => {
+      const s = settings.get()
+      if (s.aiMode !== 'cloud') return [basicVerifier]
+      return s.aiFallbackToLocal ? [cloud.verifier, basicVerifier] : [cloud.verifier]
+    },
     isPaused
   })
   runner = createRunner(verification, isPaused, (e) => log.error('Errore nella coda di verifica', e))
+  const ai = createAiSettingsService({
+    settings,
+    secrets,
+    cloud,
+    verification,
+    log,
+    usage: aiUsage,
+    isOnline: () => net.isOnline(),
+    estimate: (n) => estimateCloud(n, settings.get().aiProviders.find((p) => cloud.providerState(p).ready))
+  })
   const enqueue = (ids: string[], reason: string) => {
     try {
       const n = verification.enqueueMany(ids, reason)
-      if (n > 0) runner?.kick()
+      if (n > 0) {
+        ai.guardBulk()
+        runner?.kick()
+      }
     } catch (e) {
       // La verifica non deve mai far fallire il salvataggio o l'importazione.
       log.error('Accodamento alla verifica non riuscito', e)
@@ -117,6 +147,7 @@ function registerIpc(result: OpenResult): void {
   if (recovered.requeued || recovered.backfilled) {
     log.info(`Coda di verifica ripresa: ${recovered.requeued} lavori interrotti, ${recovered.backfilled} domande accodate`)
   }
+  ai.guardBulk()
   runner.kick()
 
   const appMethods: AppMethods = {
@@ -129,7 +160,12 @@ function registerIpc(result: OpenResult): void {
       platform: process.platform
     }),
     getSettings: () => settings.get(),
-    updateSettings: (patch) => settings.update(patch),
+    updateSettings: (patch) => {
+      // Provider e chiavi si modificano solo con i metodi dedicati, che applicano i controlli.
+      const clean = { ...(patch as Record<string, unknown>) }
+      for (const k of PROTECTED_SETTINGS) delete clean[k]
+      return settings.update(clean)
+    },
     listBackups: () => listBackups(paths.backups),
     createBackup: () => createBackup(db, paths.backups, 'manuale'),
     exportDatabase: async () => {
@@ -237,6 +273,24 @@ function registerIpc(result: OpenResult): void {
       verification.retryFailed()
       runner?.kick()
       return verification.summary()
+    },
+    aiStatus: () => ai.status(),
+    aiUpdateOptions: (patch) => {
+      const r = ai.updateOptions(patch)
+      runner?.kick()
+      return r
+    },
+    aiSaveProvider: (input) => ai.saveProvider(input),
+    aiDeleteProvider: (id) => ai.deleteProvider(id),
+    aiMoveProvider: (id, dir) => ai.moveProvider(id, dir),
+    aiSetKey: (id, key) => ai.setKey(id, key),
+    aiDeleteKey: (id) => ai.deleteKey(id),
+    aiSetConsent: (id, given) => ai.setConsent(id, given),
+    aiTestProvider: (id) => ai.testProvider(id),
+    aiVerifyPending: async () => {
+      const n = ai.verifyPending()
+      runner?.kick()
+      return n
     },
     importCancel: (id) => {
       const batch = imports.get(id).batch

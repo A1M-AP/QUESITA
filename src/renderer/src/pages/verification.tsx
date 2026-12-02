@@ -21,6 +21,8 @@ import {
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, EmptyState, Field, LoadState, Modal, PageHeader, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { QuestionTable } from './questions'
+import { estimateText } from './ai'
+import type { AiStatus } from '../../../shared/api'
 
 
 const STATE_CLASS: Record<VerificationState, string> = {
@@ -380,13 +382,16 @@ export function VerificationPage() {
   const [error, setError] = useState<string | null>(null)
   const [state, setState] = useState<VerificationState>('review')
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [confirmResume, setConfirmResume] = useState(false)
+  const [confirmAi, setConfirmAi] = useState(false)
+  const [ai, setAi] = useState<AiStatus | null>(null)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
     let alive = true
     const load = () =>
-      call('verificationSummary').then(
-        (s) => alive && (setSummary(s), setError(null)),
+      Promise.all([call('verificationSummary'), call('aiStatus')]).then(
+        ([s, a]) => alive && (setSummary(s), setAi(a), setError(null)),
         (e) => alive && setError(errorMessage(e))
       )
     void load()
@@ -420,6 +425,8 @@ export function VerificationPage() {
 
   const total = VERIFICATION_STATES.reduce((n, s) => n + summary.byState[s], 0)
   const active = summary.queued + summary.running
+  // Riprendere una coda lunga con l'AI cloud attiva genera richieste a pagamento: si chiede conferma con la stima.
+  const cloudBulk = !!ai?.cloudActive && summary.paused && summary.queued > (ai?.bulkThreshold ?? 0)
 
   return (
     <>
@@ -437,20 +444,23 @@ export function VerificationPage() {
             </strong>
             <p className="muted small">
               {summary.activeVerifier
-                ? `Modalità: ${summary.activeVerifier.mode === 'none' ? 'controlli locali, senza AI' : `${MODE_LABEL[summary.activeVerifier.mode]} (${summary.activeVerifier.label})`}.`
+                ? `Modalità: ${summary.activeVerifier.mode === 'none' ? 'controlli locali, senza AI' : summary.activeVerifier.label === MODE_LABEL[summary.activeVerifier.mode] || summary.activeVerifier.label === 'AI cloud' ? MODE_LABEL[summary.activeVerifier.mode] : `${MODE_LABEL[summary.activeVerifier.mode]} (${summary.activeVerifier.label})`}.`
                 : 'Nessun verificatore disponibile.'}{' '}
               {summary.activeVerifier?.mode === 'none' &&
-                'Senza un provider AI le risposte non vengono confrontate con fonti: i controlli locali segnalano solo le domande da rivedere. I provider arriveranno con la prossima versione.'}
+                (ai?.mode === 'cloud' && ai.cloudUnavailableReason
+                  ? `AI cloud non disponibile ora: ${ai.cloudUnavailableReason}.`
+                  : 'Senza AI le risposte non vengono confrontate con fonti: i controlli locali segnalano solo le domande da rivedere. Puoi configurare un provider AI nelle Impostazioni.')}
+              {summary.activeVerifier?.mode === 'cloud' &&
+                'Il modello valuta la risposta con le proprie conoscenze, senza fonti: controlla sempre gli esiti sul materiale del corso.'}
             </p>
           </div>
           <div className="actions">
             <button
               className="btn"
               onClick={() =>
-                void act(
-                  () => call('verificationSetPaused', !summary.paused),
-                  summary.paused ? 'Coda ripresa' : 'Coda in pausa'
-                )
+                cloudBulk
+                  ? setConfirmResume(true)
+                  : void act(() => call('verificationSetPaused', !summary.paused), summary.paused ? 'Coda ripresa' : 'Coda in pausa')
               }
             >
               {summary.paused ? 'Riprendi la coda' : 'Metti in pausa'}
@@ -460,6 +470,11 @@ export function VerificationPage() {
                 Annulla quelle in attesa
               </button>
             )}
+            {ai?.cloudActive && ai.pendingForAi > 0 && ai.pendingToday > 0 && (
+              <button className="btn btn-primary" onClick={() => setConfirmAi(true)}>
+                Verifica con AI ({ai.pendingForAi})
+              </button>
+            )}
             {summary.failed > 0 && (
               <button className="btn" onClick={() => void act(() => call('verificationRetryFailed'), 'Nuovo tentativo avviato')}>
                 Riprova gli errori ({summary.failed})
@@ -467,6 +482,12 @@ export function VerificationPage() {
             )}
           </div>
         </div>
+        {cloudBulk && ai && (
+          <p className="banner banner-info">
+            La coda è in pausa perché {plural(summary.queued, 'domanda attende', 'domande attendono')} l’AI cloud. Riprendendo:{' '}
+            {estimateText(ai.queuedEstimate)} Limite giornaliero: ne restano {ai.today.remaining}.
+          </p>
+        )}
       </section>
 
       {total === 0 ? (
@@ -516,6 +537,57 @@ export function VerificationPage() {
           await act(() => call('verificationCancelQueued'), 'Verifiche in attesa annullate')
         }}
       />
+      {ai && (
+        <>
+          <ConfirmDialog
+            open={confirmResume}
+            title="Riprendere la coda con l’AI cloud?"
+            confirmLabel="Riprendi e invia"
+            message={
+              <p>
+                {estimateText(ai.queuedEstimate)} Oggi restano {ai.today.remaining} richieste disponibili: oltre il limite si usano i
+                controlli locali o la coda attende, secondo le impostazioni.
+              </p>
+            }
+            onCancel={() => setConfirmResume(false)}
+            onConfirm={async () => {
+              setConfirmResume(false)
+              await act(() => call('verificationSetPaused', false), 'Coda ripresa')
+            }}
+          />
+          <ConfirmDialog
+            open={confirmAi}
+            title="Verificare con l’AI le domande non ancora valutate?"
+            confirmLabel="Avvia la verifica AI"
+            message={
+              <>
+                <p>
+                  {plural(ai.pendingForAi, 'domanda non è ancora stata valutata', 'domande non sono ancora state valutate')} dall’AI
+                  o da te. Le revisioni manuali non vengono toccate.
+                </p>
+                {ai.pendingToday < ai.pendingForAi && (
+                  <p>
+                    Per il limite giornaliero oggi ne verranno inviate al massimo {ai.pendingToday}; le altre restano da verificare
+                    e potrai avviarle domani o alzando il limite nelle Impostazioni.
+                  </p>
+                )}
+                <p>{estimateText(ai.pendingEstimate)}</p>
+              </>
+            }
+            onCancel={() => setConfirmAi(false)}
+            onConfirm={async () => {
+              setConfirmAi(false)
+              try {
+                const n = await call('aiVerifyPending')
+                toast(`${plural(n, 'domanda accodata', 'domande accodate')} per la verifica AI`)
+                setTick((x) => x + 1)
+              } catch (e) {
+                toast(errorMessage(e), 'error')
+              }
+            }}
+          />
+        </>
+      )}
     </>
   )
 }

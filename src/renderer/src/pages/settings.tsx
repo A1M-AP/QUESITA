@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AppSettings } from '../../../core/settings'
 import { call, errorMessage } from '../api'
+import { AiSettingsSection } from './ai'
 import { LoadState, PageHeader, Section, formatDateTime, useLoad, useToast } from '../components/ui'
 
 const MODE_LABEL = {
@@ -196,12 +197,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
         </LoadState>
       </Section>
 
-      <Section title="Funzioni AI">
-        <p className="muted">
-          Non ancora disponibili in questa versione. Provider, privacy e controllo dei costi verranno configurati qui nelle
-          prossime milestone. Nessun dato viene inviato in rete.
-        </p>
-      </Section>
+      <AiSettingsSection />
     </>
   )
 }

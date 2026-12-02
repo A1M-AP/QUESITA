@@ -14,7 +14,8 @@ import { parseDocumentText } from '../src/core/import/textParser'
 import { seed, tempDir } from './helpers'
 import { MIGRATIONS } from '../src/db/migrations'
 
-let cleanup: () => void = () => {}
+const cleanups: Array<() => void> = []
+const track = (c: () => void) => cleanups.push(c)
 // Su Windows una cartella con un database aperto non si può eliminare: si chiude tutto prima di pulire.
 const openDbs: Array<{ close(): void }> = []
 afterEach(() => {
@@ -25,14 +26,14 @@ afterEach(() => {
       // già chiuso dal test
     }
   }
-  cleanup()
+  for (const c of cleanups.splice(0)) c()
 })
 
 function setup(verifiers: Verifier[] = [basicVerifier], opts: { paused?: boolean; file?: string } = {}) {
   let file = opts.file
   if (!file) {
     const t = tempDir()
-    cleanup = t.cleanup
+    track(t.cleanup)
     file = join(t.dir, 'q.sqlite')
   }
   const { db } = openDatabase(file)
@@ -294,7 +295,7 @@ describe('importazione e verifica', () => {
 
   it('la migrazione v3 non tocca le domande esistenti', () => {
     const t = tempDir()
-    cleanup = t.cleanup
+    track(t.cleanup)
     const file = join(t.dir, 'old.sqlite')
     const old = openDatabase(file, { migrations: MIGRATIONS.slice(0, 2) })
     old.db.exec(`INSERT INTO courses VALUES ('c','C','', '2026','2026'); INSERT INTO subjects VALUES ('s','c','S','','2026','2026');

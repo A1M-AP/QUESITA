@@ -7,6 +7,7 @@ import type {
   JobStatus,
   Verification,
   VerificationJob,
+  VerificationMode,
   VerificationSource,
   VerificationState
 } from '../core/verification/types'
@@ -170,6 +171,17 @@ export class SqliteVerificationStore implements VerificationStore {
        WHERE NOT EXISTS (SELECT 1 FROM verifications v WHERE v.question_id = q.id)
          AND NOT EXISTS (SELECT 1 FROM verification_jobs j WHERE j.question_id = q.id)
        ORDER BY q.created_at`
+    ).map((r) => String(r.id))
+  }
+
+  questionsLatestModeNotIn(modes: VerificationMode[]): Id[] {
+    const placeholders = modes.map(() => '?').join(', ') || "''"
+    return this.all(
+      `SELECT q.id FROM questions q
+       WHERE COALESCE((SELECT v.mode FROM verifications v WHERE v.question_id = q.id ORDER BY v.created_at DESC LIMIT 1), '')
+             NOT IN (${placeholders})
+       ORDER BY q.created_at`,
+      ...modes
     ).map((r) => String(r.id))
   }
 

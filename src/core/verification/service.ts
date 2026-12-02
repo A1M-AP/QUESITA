@@ -11,6 +11,7 @@ import {
   manualReviewInput,
   stateForManualOutcome,
   TemporaryVerificationError,
+  VerifierFailure,
   verifierOutput,
   type ImportFlag,
   type JobStatus,
@@ -18,6 +19,7 @@ import {
   type ResultState,
   type Verification,
   type VerificationJob,
+  type VerificationMode,
   type VerificationState,
   type Verifier
 } from './types'
@@ -44,6 +46,8 @@ export interface VerificationStore {
   countStates(): Partial<Record<VerificationState, number>>
   /** Domande che non hanno mai avuto una verifica né un lavoro attivo. */
   questionsNeverQueued(): Id[]
+  /** Domande la cui ultima verifica non è stata fatta con una delle modalità indicate (o che non ne hanno). */
+  questionsLatestModeNotIn(modes: VerificationMode[]): Id[]
 
   saveVerification(v: NewVerification): Verification
   latestVerification(questionId: Id): Verification | null
@@ -52,8 +56,8 @@ export interface VerificationStore {
 
 export interface VerificationOptions {
   now?: () => Date
-  /** Verificatori in ordine di preferenza: si usa il primo disponibile. */
-  verifiers: Verifier[]
+  /** Verificatori in ordine di preferenza: si usa il primo disponibile. Può cambiare con le impostazioni. */
+  verifiers: Verifier[] | (() => Verifier[])
   isPaused: () => boolean
   maxAttempts?: number
   timeoutMs?: number
@@ -84,7 +88,8 @@ export function createVerificationService(store: VerificationStore, repo: Quesit
 
   async function pickVerifier(): Promise<{ verifier: Verifier | null; reasons: string[] }> {
     const reasons: string[] = []
-    for (const v of opts.verifiers) {
+    const list = typeof opts.verifiers === 'function' ? opts.verifiers() : opts.verifiers
+    for (const v of list) {
       const a = await v.availability()
       if (a.available) return { verifier: v, reasons }
       reasons.push(`${v.label}: ${a.reason ?? 'non disponibile'}`)
@@ -108,9 +113,9 @@ export function createVerificationService(store: VerificationStore, repo: Quesit
     return 'queued'
   }
 
-  function failAttempt(job: VerificationJob, message: string) {
+  function failAttempt(job: VerificationJob, message: string, retryable = true) {
     const attempts = job.attempts + 1
-    if (attempts < maxAttempts) {
+    if (retryable && attempts < maxAttempts) {
       const wait = retryBaseMs * 2 ** (attempts - 1)
       store.updateJob(job.id, {
         status: 'queued',
@@ -193,7 +198,7 @@ export function createVerificationService(store: VerificationStore, repo: Quesit
           status: out.status,
           outcome: out.outcome,
           mode: verifier.mode,
-          provider: verifier.label,
+          provider: out.provider ?? verifier.label,
           model: out.model,
           confidence: out.confidence,
           explanation: out.explanation,
@@ -211,15 +216,30 @@ export function createVerificationService(store: VerificationStore, repo: Quesit
         const message =
           e instanceof ZodError
             ? 'Il verificatore ha restituito un risultato non valido'
-            : e instanceof TemporaryVerificationError
+            : e instanceof VerifierFailure
               ? e.message
               : 'Errore del verificatore'
-        failAttempt(job, message)
+        failAttempt(job, message, !(e instanceof VerifierFailure) || e.retryable)
       }
       return true
     },
 
     nextScheduledAt: () => store.nextScheduledAt(),
+    queuedCount: () => store.countJobs().queued,
+
+    /** Domande non ancora valutate con le modalità indicate (le revisioni manuali vanno sempre escluse dal chiamante). */
+    countLatestModeNotIn: (modes: VerificationMode[]) => store.questionsLatestModeNotIn(modes).length,
+
+    /** Accoda, su richiesta esplicita, le domande non ancora valutate con le modalità indicate. */
+    enqueueLatestModeNotIn(modes: VerificationMode[], reason: string, max = Infinity): number {
+      let n = 0
+      for (const id of store.questionsLatestModeNotIn(modes)) {
+        if (n >= max) break
+        const r = enqueue(id, reason, true)
+        if (r === 'queued' || r === 'updated') n++
+      }
+      return n
+    },
 
     /** Annulla i lavori in attesa. Le domande tornano allo stato dell'ultima verifica. */
     cancelQueued(): number {
