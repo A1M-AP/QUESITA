@@ -37,5 +37,7 @@ export interface BuiltinStatus {
   gpu: string | null
   download: { id: string; file: string; received: number; total: number; error: string | null; done: boolean } | null
   recommended: typeof RECOMMENDED_MODELS
+  /** Download interrotti che si possono riprendere: file e byte già scaricati. */
+  partials: Array<{ file: string; bytes: number }>
 }
 

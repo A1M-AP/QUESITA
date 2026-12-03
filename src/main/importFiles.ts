@@ -9,6 +9,10 @@ import { analyzeCsv, csvToCandidates } from '../core/import/csv'
 import { parseDocumentText } from '../core/import/textParser'
 import type { CsvState, DocumentReport, ImportCandidate, ImportFileKind } from '../core/import/types'
 import { extractPdfText, PdfReadError } from './pdfText'
+import { ocrPdfPages } from './ocr'
+
+/** Pagine lette al massimo con l'OCR in una importazione (circa 2–6 secondi a pagina). */
+export const MAX_OCR_PAGES = 300
 
 export const MAX_SIZE: Record<ImportFileKind, number> = {
   csv: 10 * 1024 * 1024,
@@ -82,22 +86,47 @@ export async function readImportFile(path: string): Promise<ReadFileResult> {
 
   let pdf
   try {
-    pdf = await extractPdfText(data)
+    // Copia: pdf.js trasferisce il buffer che riceve, e l'OCR può doverlo rileggere.
+    pdf = await extractPdfText(data.slice())
   } catch (e) {
     if (e instanceof PdfReadError) throw new UserFacingError(e.message, 'validation')
     throw e
   }
+  // Pagine senza testo (scansioni): si leggono con il riconoscimento del testo, sul computer.
+  const scanned = pdf.pagesWithoutText.slice(0, MAX_OCR_PAGES)
+  let ocrPages = new Set<number>()
+  let ocrFailed = false
+  if (scanned.length > 0) {
+    try {
+      const read = await ocrPdfPages(data, scanned)
+      ocrPages = new Set([...read].filter(([, lines]) => lines.length > 0).map(([n]) => n))
+      pdf = { ...pdf, pages: pdf.pages.map((p) => (read.has(p.page) ? { page: p.page, lines: read.get(p.page)! } : p)) }
+    } catch {
+      ocrFailed = true
+    }
+  }
   const doc = parseDocumentText(pdf.pages)
   const notes = [...doc.notes]
-  if (pdf.pagesWithoutText.length === pdf.pageCount) {
+  const unread = pdf.pagesWithoutText.filter((n) => !ocrPages.has(n))
+  if (ocrPages.size === 0 && unread.length === pdf.pageCount) {
     throw new UserFacingError(
-      'Il PDF non contiene testo selezionabile: probabilmente è una scansione. Il riconoscimento del testo (OCR) non è ancora disponibile in questa versione, quindi nessuna domanda è stata letta.',
+      ocrFailed
+        ? 'Il PDF non contiene testo selezionabile (probabilmente è una scansione) e il riconoscimento del testo non è riuscito.'
+        : 'Il PDF non contiene testo selezionabile e il riconoscimento del testo (OCR) non ha trovato scritte leggibili.',
       'validation'
     )
   }
-  if (pdf.pagesWithoutText.length > 0) {
+  if (ocrPages.size > 0) {
     notes.unshift(
-      `Pagine senza testo selezionabile, non lette (probabili scansioni; OCR non ancora disponibile): ${pdf.pagesWithoutText.join(', ')}.`
+      `${ocrPages.size === 1 ? '1 pagina è stata letta' : `${ocrPages.size} pagine sono state lette`} con il riconoscimento del testo dalle immagini (OCR): può contenere errori di lettura, controlla testo e risposte.`
+    )
+    for (const c of doc.candidates) {
+      if (c.source.page && ocrPages.has(c.source.page)) c.confidence = Math.min(c.confidence, 0.6)
+    }
+  }
+  if (unread.length > 0) {
+    notes.unshift(
+      `Pagine senza testo selezionabile non lette${pdf.pagesWithoutText.length > MAX_OCR_PAGES ? ` (l'OCR legge al massimo ${MAX_OCR_PAGES} pagine per volta)` : ''}: ${unread.join(', ')}.`
     )
   }
   if (doc.candidates.length === 0) {
@@ -110,7 +139,7 @@ export async function readImportFile(path: string): Promise<ReadFileResult> {
     ...base,
     candidates: doc.candidates,
     csv: null,
-    report: { pageCount: pdf.pageCount, pagesWithoutText: pdf.pagesWithoutText, notes, answerRule: doc.answerRule, sections: doc.sections }
+    report: { pageCount: pdf.pageCount, pagesWithoutText: unread, notes, answerRule: doc.answerRule, sections: doc.sections }
   }
 }
 

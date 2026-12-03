@@ -469,6 +469,47 @@ export function SubjectPage({ id }: { id: string }) {
 // Dettaglio paniere: domande
 // ---------------------------------------------------------------------------
 
+/**
+ * Toglie le risposte messe dalla regola "la risposta A è sempre esatta" quando non andava applicata.
+ * Compare solo se nel paniere ci sono domande con una risposta presa da quella regola.
+ */
+function RuleAnswersButton({ paniereId, onDone }: { paniereId: string; onDone: () => void }) {
+  const toast = useToast()
+  const info = useLoad(() => call('paniereRuleAnswers', paniereId, false), [paniereId])
+  const [open, setOpen] = useState(false)
+  const n = info.data?.count ?? 0
+  if (!n) return null
+  return (
+    <>
+      <button className="btn" onClick={() => setOpen(true)} title="Togli le risposte assegnate dalla regola del file «la risposta A è sempre esatta»">
+        <Icon name="reset" />
+        Togli risposte della regola ({n})
+      </button>
+      <ConfirmDialog
+        open={open}
+        title="Togliere le risposte della regola?"
+        message={
+          <p>
+            {n === 1 ? '1 domanda ha' : `${n} domande hanno`} la risposta presa dalla regola del file («la risposta indicata è sempre quella
+            esatta»), non da un’indicazione sulla domanda. Le risposte verranno tolte e le domande torneranno «senza risposta», da completare
+            in Revisione o con un file delle soluzioni. Le risposte che hai cambiato a mano restano come sono.
+          </p>
+        }
+        confirmLabel="Togli le risposte"
+        danger
+        onCancel={() => setOpen(false)}
+        onConfirm={async () => {
+          const r = await call('paniereRuleAnswers', paniereId, true)
+          setOpen(false)
+          toast(`Risposte tolte da ${r.removed === 1 ? '1 domanda' : `${r.removed} domande`}`, 'success')
+          info.reload()
+          onDone()
+        }}
+      />
+    </>
+  )
+}
+
 export function PanierePage({ id }: { id: string }) {
   const nav = useNav()
   const toast = useToast()
@@ -503,6 +544,7 @@ export function PanierePage({ id }: { id: string }) {
                   <Icon name="review" />
                   Revisione
                 </button>
+<RuleAnswersButton paniereId={p.id} onDone={() => questions.reload()} />
 <ExportMenu paniereId={p.id} />
                 <button className="btn" onClick={() => setEditPaniere(true)}><Icon name="edit" />
                   Modifica

@@ -84,6 +84,10 @@ export interface AppMethods {
   importListDrafts(): ReturnType<ImportService['listDrafts']>
   importListRecent(): ReturnType<ImportService['listRecent']>
   importUpdate(batchId: string, edits: CandidateEdit[]): ImportView
+  /** Domande della bozza con divisione incerta, e se c'è un'AI locale per sistemarle. */
+  importAiRepairCount(batchId: string): Promise<{ count: number; available: boolean }>
+  /** L'AI locale divide domanda, opzioni e risposta delle domande incerte (solo stesse parole del file). */
+  importAiRepair(batchId: string): Promise<{ view: ImportView; repaired: number; rejected: number; tried: number }>
   importSetCsvRoles(batchId: string, roles: CsvRole[]): ImportView
   importCommit(batchId: string, options?: { splitSections?: boolean }): ReturnType<ImportService['commit']>
   /** Regola "la risposta X è sempre quella esatta" per le domande senza risposta; null la toglie. */
@@ -179,6 +183,11 @@ export interface AppMethods {
   openSpeechSettings(): Promise<void>
   /** Abbina un file delle soluzioni alle domande senza risposta di un paniere. null se annullato. */
   paniereApplySolutions(paniereId: string): Promise<{ missing: number; answered: number; unmatched: number; solutions: number } | null>
+  /**
+   * Domande del paniere con la risposta assegnata dalla regola del documento ("la A è sempre esatta").
+   * Con apply = true toglie quelle risposte (le domande tornano senza risposta).
+   */
+  paniereRuleAnswers(paniereId: string, apply: boolean): { count: number; removed: number }
   /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
 

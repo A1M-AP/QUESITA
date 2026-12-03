@@ -14,10 +14,22 @@ files:
   - "!**/node_modules/@node-llama-cpp/mac-*/**"
   - "!**/node_modules/@node-llama-cpp/win-arm64/**"
   - "!**/node_modules/node-llama-cpp/llama/**"
+  # OCR: solo le varianti LSTM di Tesseract e il modello italiano compatto (4.0.0_best_int).
+  - "!**/node_modules/tesseract.js-core/tesseract-core.{js,wasm,wasm.js}"
+  - "!**/node_modules/tesseract.js-core/tesseract-core-simd.{js,wasm,wasm.js}"
+  - "!**/node_modules/tesseract.js-core/tesseract-core-relaxedsimd.{js,wasm,wasm.js}"
+  - "!**/node_modules/@tesseract.js-data/ita/4.0.0/**"
+  - "!**/node_modules/@napi-rs/canvas-linux-*/**"
+  - "!**/node_modules/@napi-rs/canvas-darwin-*/**"
 asar: true
 asarUnpack:
   - "**/node_modules/node-llama-cpp/**"
   - "**/node_modules/@node-llama-cpp/**"
+  # OCR: Tesseract gira in un worker che legge i propri file dal disco; il disegno delle pagine usa un modulo nativo.
+  - "**/node_modules/tesseract.js/**"
+  - "**/node_modules/tesseract.js-core/**"
+  - "**/node_modules/@tesseract.js-data/**"
+  - "**/node_modules/@napi-rs/**"
 win:
   icon: resources/icon.png
   target:

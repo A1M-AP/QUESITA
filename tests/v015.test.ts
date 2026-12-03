@@ -160,3 +160,120 @@ describe('PDF: pagine corte a una colonna', () => {
     expect(lines.indexOf('Lezione 025')).toBeGreaterThan(lines.indexOf('Docente: Nome'))
   })
 })
+
+describe('AI integrata: download', () => {
+  it('riprende un download interrotto chiedendo solo la parte mancante, e lo segnala come ripristinabile', async () => {
+    const { mkdtempSync, writeFileSync, rmSync, existsSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { createBuiltinAi, RECOMMENDED_MODELS } = await import('../src/main/builtinAi')
+    const dir = mkdtempSync(join(tmpdir(), 'quesita-modelli-'))
+    try {
+      const rec = RECOMMENDED_MODELS[1]!
+      writeFileSync(join(dir, `${rec.file}.part`), Buffer.from('GGUF000000'))
+      const seen: Array<Record<string, string> | undefined> = []
+      let fail = true
+      const ai = createBuiltinAi({
+        dir,
+        selected: () => null,
+        gpu: () => 'cpu',
+        log: { info: () => undefined, error: () => undefined },
+        fetch: (async (_url: string, init: RequestInit) => {
+          seen.push(init.headers as Record<string, string> | undefined)
+          if (fail) throw new Error('rete')
+          return new Response(new Uint8Array([1, 2, 3]), { status: 206 })
+        }) as unknown as typeof fetch
+      })
+      expect((await ai.status()).partials).toEqual([{ file: rec.file, bytes: 10 }])
+      ai.startDownload(rec.id, () => undefined)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(seen[0]).toEqual({ Range: 'bytes=10-' })
+      // Interrotto per un errore di rete: la parte scaricata resta.
+      expect((await ai.status()).download?.error).toMatch(/riprendere/)
+      expect(existsSync(join(dir, `${rec.file}.part`))).toBe(true)
+      fail = false
+      ai.startDownload(rec.id, () => undefined)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(seen[1]).toEqual({ Range: 'bytes=10-' })
+      // 13 byte non sono il file atteso: il file parziale viene scartato.
+      expect(existsSync(join(dir, `${rec.file}.part`))).toBe(false)
+      await ai.dispose()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('risposte assegnate dalla regola, dopo l’importazione', () => {
+  it('trova solo le domande con la risposta presa dalla regola e non cambiate a mano', async () => {
+    const { questionsWithRuleAnswer } = await import('../src/core/import/ruleAnswers')
+    const cand = (text: string, src: string, correct: number) => ({
+      text,
+      answerSource: src,
+      options: [0, 1, 2].map((i) => ({ text: `o${i}`, isOriginalCorrect: i === correct }))
+    })
+    const draft = { candidates: [cand('Prima domanda', 'document_rule', 0), cand('Seconda domanda', 'marked', 0), cand('Terza domanda', 'document_rule', 0)] }
+    const q = (id: string, text: string, correct: number, batchId: string | null = 'b1') => ({
+      id,
+      kind: 'multiple_choice' as const,
+      text,
+      options: [0, 1, 2].map((i) => ({ isOriginalCorrect: i === correct })),
+      importInfo: { batchId }
+    })
+    const ids = questionsWithRuleAnswer(
+      [q('1', 'Prima domanda', 0), q('2', 'Seconda domanda', 0), q('3', 'Terza domanda', 2), q('4', 'Prima domanda', 0, null)],
+      (b) => (b === 'b1' ? (draft as never) : null)
+    )
+    expect(ids).toEqual(['1'])
+  })
+})
+
+describe('AI locale in importazione', () => {
+  const base = {
+    key: 'k1',
+    include: true,
+    kind: 'open' as const,
+    text: 'Quale è lo scopo della norma\nDefinire i requisiti del sistema\nGarantire la certificazione\nNessuna delle altre',
+    options: [],
+    originalAnswerText: '',
+    notes: '',
+    answerSource: 'none' as const,
+    source: {},
+    confidence: 1,
+    issues: [],
+    duplicate: null,
+    edited: false
+  }
+  it('accetta solo una divisione con le stesse parole del file', async () => {
+    const { applyAiRepair, needsAiRepair, repairUserMessage } = await import('../src/core/import/aiRepair')
+    expect(needsAiRepair(base)).toBe(true)
+    expect(repairUserMessage(base)).toContain('<testo>')
+    const ok = applyAiRepair(
+      base,
+      'Ecco: {"tipo":"multipla","domanda":"Quale è lo scopo della norma","opzioni":["Definire i requisiti del sistema","Garantire la certificazione","Nessuna delle altre"]}'
+    )
+    expect(ok?.kind).toBe('multiple_choice')
+    expect(ok?.options.map((o) => o.isOriginalCorrect)).toEqual([false, false, false])
+    expect(ok?.issues.some((i) => i.code === 'structure_from_ai')).toBe(true)
+    // Una parola cambiata o aggiunta: la proposta viene scartata.
+    expect(applyAiRepair(base, '{"tipo":"multipla","domanda":"Quale è lo scopo della norma ISO","opzioni":["Definire i requisiti del sistema","Garantire la certificazione","Nessuna delle altre"]}')).toBeNull()
+    expect(applyAiRepair(base, 'non è JSON')).toBeNull()
+    // Domande con una risposta già indicata o modificate a mano non si toccano.
+    expect(needsAiRepair({ ...base, edited: true })).toBe(false)
+  })
+})
+
+describe('PDF scansionati (OCR)', () => {
+  it('legge le domande da una pagina senza testo selezionabile', async () => {
+    const { readImportFile } = await import('../src/main/importFiles')
+    const r = await readImportFile(new URL('./fixtures/scansione-ocr.pdf', import.meta.url).pathname)
+    expect(r.candidates.map((c) => c.text)).toEqual([
+      'Qual è la capitale d’Italia?'.replace('’', "'"),
+      'Quanti giorni ha una settimana?',
+      'Di che colore è il cielo sereno?'
+    ])
+    expect(r.candidates[0]!.options.map((o) => o.text)).toEqual(['Milano', 'Roma', 'Torino'])
+    expect(r.candidates[0]!.confidence).toBeLessThanOrEqual(0.6)
+    expect(r.report.notes.some((n) => n.includes('OCR'))).toBe(true)
+  }, 120_000)
+})

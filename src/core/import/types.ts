@@ -25,6 +25,7 @@ export type IssueCode =
   | 'estimated_split'
   | 'solution_mismatch'
   | 'structure_from_solutions'
+  | 'structure_from_ai'
 
 export type IssueSeverity = 'error' | 'warning' | 'info'
 

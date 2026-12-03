@@ -56,6 +56,8 @@ export function createBuiltinAi(deps: {
   let download: (BuiltinStatus['download'] & { controller: AbortController }) | null = null
   // Una richiesta alla volta: il modello usa tutta la memoria disponibile.
   let queue: Promise<unknown> = Promise.resolve()
+  // Download annullati dall'utente (il file parziale si cancella); gli altri si possono riprendere.
+  const cancelled = new WeakSet<object>()
 
   async function list(): Promise<BuiltinModelFile[]> {
     await mkdir(deps.dir, { recursive: true })
@@ -66,6 +68,15 @@ export function createBuiltinAi(deps: {
       if (s?.isFile()) out.push({ file: f, bytes: s.size })
     }
     return out.sort((a, b) => a.file.localeCompare(b.file))
+  }
+
+  async function partials(): Promise<Array<{ file: string; bytes: number }>> {
+    const out: Array<{ file: string; bytes: number }> = []
+    for (const r of RECOMMENDED_MODELS) {
+      const st = await stat(join(deps.dir, `${r.file}.part`)).catch(() => null)
+      if (st?.isFile() && st.size > 0) out.push({ file: r.file, bytes: st.size })
+    }
+    return out
   }
 
   async function unload() {
@@ -161,7 +172,8 @@ export function createBuiltinAi(deps: {
         engineError,
         gpu: llama ? (llama.gpu || null) : null,
         download: download ? { id: download.id, file: download.file, received: download.received, total: download.total, error: download.error, done: download.done } : null,
-        recommended: RECOMMENDED_MODELS
+        recommended: RECOMMENDED_MODELS,
+        partials: await partials()
       }
     },
 
@@ -195,33 +207,50 @@ export function createBuiltinAi(deps: {
       download = { id, file: rec.file, received: 0, total: rec.bytes, error: null, done: false, controller }
       const d = download
       const dest = join(deps.dir, rec.file)
+      const part = `${dest}.part`
       void (async () => {
         try {
           await mkdir(deps.dir, { recursive: true })
-          const res = await deps.fetch(rec.url, { signal: controller.signal })
-          if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-          const total = Number(res.headers.get('content-length')) || rec.bytes
-          d.total = total
+          // Un download interrotto riprende da dove era arrivato (richiesta "Range").
+          const have = (await stat(part).catch(() => null))?.size ?? 0
+          const resume = have > 0 && have < rec.bytes
+          const res = await deps.fetch(rec.url, {
+            signal: controller.signal,
+            ...(resume ? { headers: { Range: `bytes=${have}-` } } : {})
+          })
+          const partial = resume && res.status === 206
+          if (!(res.ok || partial) || !res.body) throw new Error(`HTTP ${res.status}`)
+          d.total = rec.bytes
+          d.received = partial ? have : 0
           const body = Readable.fromWeb(res.body as never)
           body.on('data', (chunk: Buffer) => {
             d.received += chunk.length
           })
-          await pipeline(body, createWriteStream(`${dest}.part`), { signal: controller.signal })
-          const size = (await stat(`${dest}.part`)).size
-          if (size !== rec.bytes || !(await isGguf(`${dest}.part`))) throw new Error('file incompleto o diverso da quello atteso')
-          await rename(`${dest}.part`, dest)
+          await pipeline(body, createWriteStream(part, { flags: partial ? 'a' : 'w' }), { signal: controller.signal })
+          const size = (await stat(part)).size
+          if (size !== rec.bytes || !(await isGguf(part))) {
+            await rm(part, { force: true }).catch(() => {})
+            throw new Error('file incompleto o diverso da quello atteso')
+          }
+          await rename(part, dest)
           d.done = true
           deps.log.info('AI integrata: modello scaricato')
           onDone(rec.file)
         } catch (e) {
-          d.error = controller.signal.aborted ? 'Download annullato.' : 'Download non riuscito: controlla la connessione e riprova.'
+          if (cancelled.has(d)) {
+            d.error = 'Download annullato.'
+            await rm(part, { force: true }).catch(() => {})
+          } else {
+            // La parte già scaricata resta: premendo di nuovo "Scarica" si riprende da lì.
+            d.error = 'Download interrotto: premi di nuovo Scarica per riprendere da dove si era fermato.'
+          }
           deps.log.error('AI integrata: download non riuscito', e)
-          await rm(`${dest}.part`, { force: true }).catch(() => {})
         }
       })()
     },
 
     cancelDownload() {
+      if (download) cancelled.add(download)
       download?.controller.abort()
     },
 

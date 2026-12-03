@@ -579,7 +579,10 @@ function BuiltinAiPanel() {
               </div>
               <button className="btn btn-small" disabled={busy || downloading} onClick={() => void run(() => call('builtinAiDownload', r.id), 'Download avviato')}>
                 <Icon name="download" size={16} />
-                Scarica
+                {(() => {
+                  const part = st.partials.find((x) => x.file === r.file)
+                  return part ? `Riprendi (${gb(part.bytes)} di ${gb(r.bytes)})` : 'Scarica'
+                })()}
               </button>
             </div>
           ))}

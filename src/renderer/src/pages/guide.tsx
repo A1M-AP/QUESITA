@@ -158,7 +158,8 @@ const SECTIONS: GuideSection[] = [
           <li>Se chiudi l’app, l’anteprima resta in “Importazioni da completare”.</li>
         </ul>
         <Tip warn>
-          I PDF scansionati (solo immagini) non si possono leggere: il riconoscimento del testo (OCR) non è ancora disponibile.
+          I PDF scansionati (solo immagini) vengono letti con il riconoscimento del testo (OCR), sul computer: ci vuole qualche
+          secondo a pagina e il testo può contenere errori, quindi controlla bene l’anteprima.
         </Tip>
       </>
     )

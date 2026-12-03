@@ -19,6 +19,9 @@ import { createImportService } from '../core/import/service'
 import { withoutAnswerRule } from '../core/import/textParser'
 import { readImportFile, readSolutionsFile } from './importFiles'
 import { answersForExisting } from '../core/import/solutions'
+import { questionsWithRuleAnswer } from '../core/import/ruleAnswers'
+import type { ImportCandidate } from '../core/import/types'
+import { applyAiRepair, MAX_AI_REPAIRS, needsAiRepair, repairUserMessage, REPAIR_SYSTEM } from '../core/import/aiRepair'
 import { AGENDA_KIND_LABEL } from '../core/model'
 import { copyFile, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -537,6 +540,41 @@ function registerIpc(result: OpenResult): void {
     importUpdate: (id, edits) => imports.update(id, edits),
     importSetCsvRoles: (id, roles) => imports.setCsvRoles(id, roles),
     importSetAnswerRule: (id, letter) => imports.setAnswerRule(id, letter),
+    importAiRepairCount: async (id) => {
+      const v = imports.get(id)
+      const n = (v.draft?.candidates ?? []).filter(needsAiRepair).length
+      const available = (await cloud.availability('local')).available || !!(await builtin?.ready())
+      return { count: n, available }
+    },
+    importAiRepair: async (id) => {
+      const v = imports.get(id)
+      const todo = (v.draft?.candidates ?? []).filter(needsAiRepair).slice(0, MAX_AI_REPAIRS)
+      const repaired: ImportCandidate[] = []
+      let rejected = 0
+      let unavailable = false
+      for (const c of todo) {
+        const signal = AbortSignal.timeout(180_000)
+        try {
+          const text = await cloud.localChat(REPAIR_SYSTEM, repairUserMessage(c), signal)
+          if (text === null) {
+            unavailable = true
+            break
+          }
+          const r = applyAiRepair(c, text)
+          if (r) repaired.push(r)
+          else rejected++
+        } catch (e) {
+          log.error('AI locale: divisione di una domanda non riuscita', e)
+          rejected++
+        }
+      }
+      if (unavailable && repaired.length === 0) {
+        throw new UserFacingError('Nessuna AI locale disponibile: scegli un modello in Impostazioni › AI › AI integrata.', 'validation')
+      }
+      log.info(`AI locale in importazione: ${repaired.length} domande divise, ${rejected} proposte scartate`)
+      const view = imports.applyRepairs(id, repaired)
+      return { view, repaired: repaired.length, rejected, tried: todo.length }
+    },
     importCommit: (id, options) => {
       const r = imports.commit(id, { splitSections: typeof options === 'object' && options !== null && options.splitSections === true })
       log.info(`Importazione completata: ${r.summary.imported} domande`)
@@ -876,6 +914,34 @@ function registerIpc(result: OpenResult): void {
       enqueue(answers.map((a) => a.id), 'soluzioni')
       log.info(`Soluzioni applicate a un paniere: ${answers.length} risposte su ${missing.length} domande senza risposta`)
       return { missing: missing.length, answered: answers.length, unmatched: missing.length - answers.length, solutions: stats.solutions }
+    },
+    paniereRuleAnswers: (paniereId, apply) => {
+      if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
+      service.getPaniere(paniereId)
+      // Tutte le domande del paniere (anche oltre le 1000 dell'elenco a pagine).
+      const all = repository
+        .listQuestions({ search: '', paniereId, limit: 100_000 })
+        .map((q) => repository.getQuestion(q.id))
+        .filter((q): q is NonNullable<typeof q> => q !== null)
+      const ids = questionsWithRuleAnswer(all, (b) => importStore.getDraft(b))
+      if (apply !== true) return { count: ids.length, removed: 0 }
+      const byId = new Map(all.map((q) => [q.id, q]))
+      transaction(db, () => {
+        for (const id of ids) {
+          const q = byId.get(id)!
+          repository.updateQuestion(q.id, {
+            paniereId: q.paniereId,
+            kind: q.kind,
+            text: q.text,
+            originalAnswerText: q.originalAnswerText,
+            notes: q.notes,
+            options: q.options.map((o) => ({ text: o.text, isOriginalCorrect: false }))
+          })
+        }
+      })
+      enqueue(ids, 'modifica')
+      log.info(`Tolte le risposte assegnate dalla regola del documento: ${ids.length}`)
+      return { count: ids.length, removed: ids.length }
     },
     dashboardSubjects: () => {
       const today = new Date().toISOString().slice(0, 10)

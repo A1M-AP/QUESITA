@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: versione 0.15.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore; la 0.13.0 aggiunge impegni ricorrenti con promemoria e scambio .ics, ricerca globale (Ctrl+K), timer di studio, flashcard, note personali, pagina Statistiche, esportazione in PDF ed Excel, simulazione a schermo intero, copia giornaliera su OneDrive e il controllo della voce italiana; la 0.14.0 aggiunge la dashboard personalizzabile, le banche dati dei concorsi (regola «la risposta A è sempre esatta», un paniere per materia, file .txt), i nuovi tentativi automatici quando l'AI cloud è sovraccarica (errore 503) e i file delle lezioni in ordine alfabetico; la 0.15.0 aggiunge l'AI integrata (un modello eseguito dentro QUESITA, senza programmi esterni), l'ordine predefinito «AI cloud, poi locale», la dashboard con riquadri da trascinare e ridimensionare, la scelta se applicare la regola «la risposta X è sempre esatta» e un riconoscimento più completo di panieri e file delle soluzioni (opzioni che vanno a capo, lezioni con il titolo su più righe, risposte aperte con elenchi numerati, pagine corte). Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.16.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore; la 0.13.0 aggiunge impegni ricorrenti con promemoria e scambio .ics, ricerca globale (Ctrl+K), timer di studio, flashcard, note personali, pagina Statistiche, esportazione in PDF ed Excel, simulazione a schermo intero, copia giornaliera su OneDrive e il controllo della voce italiana; la 0.14.0 aggiunge la dashboard personalizzabile, le banche dati dei concorsi (regola «la risposta A è sempre esatta», un paniere per materia, file .txt), i nuovi tentativi automatici quando l'AI cloud è sovraccarica (errore 503) e i file delle lezioni in ordine alfabetico; la 0.15.0 aggiunge l'AI integrata (un modello eseguito dentro QUESITA, senza programmi esterni), l'ordine predefinito «AI cloud, poi locale», la dashboard con riquadri da trascinare e ridimensionare, la scelta se applicare la regola «la risposta X è sempre esatta» e un riconoscimento più completo di panieri e file delle soluzioni (opzioni che vanno a capo, lezioni con il titolo su più righe, risposte aperte con elenchi numerati, pagine corte); la 0.16.0 aggiunge la lettura dei PDF scansionati (OCR, in locale), l'AI locale che sistema nell'anteprima le domande divise in modo incerto, la divisione di domande e opzioni in base al rientro e al carattere del PDF, un pulsante per togliere dalle domande già importate le risposte messe dalla regola e la ripresa dei download del modello AI interrotti. Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -130,14 +130,26 @@ Formati riconosciuti:
   che vanno a capo), ma il file delle soluzioni contiene le stesse parole con opzioni A), B), C)…, si usa la
   divisione del file delle soluzioni (la domanda viene segnalata). Nei documenti con `DOMANDA 01` le righe
   `1.`, `2.` e `a)`, `b)` dentro le risposte aperte restano parte della risposta; il rimando `pag. N` viene tolto.
+- **Layout del PDF**: quando il PDF lo permette, domanda e opzioni si separano anche in base al carattere (la
+  domanda in grassetto) e al rientro (le righe che vanno a capo hanno un altro margine), anche se la domanda non
+  termina con `?` o `:`. Nelle risposte aperte dei file delle soluzioni il confine tra domanda e risposta segue il
+  cambio di carattere; l'etichetta `ANALOGA` viene tolta dal testo.
+- **AI locale nell'anteprima**: se alcune domande hanno una divisione incerta (domanda «aperta» con le opzioni
+  attaccate, troppe o troppo poche opzioni), il pulsante **Sistema con l'AI locale** chiede all'AI integrata (o a
+  un servizio AI su questo computer) di dividerle. La proposta viene accettata solo se usa esattamente le parole
+  del file, nello stesso ordine; l'AI non sceglie la risposta esatta. Fino a 100 domande per volta.
 - **Regola «la risposta X è sempre esatta»**: alcune banche dati la dichiarano. In **Impostazioni ›
   Importazione** scegli se chiederlo ogni volta (predefinito: in cima all'anteprima compare la domanda «Sì,
-  applicala / No»), applicarla da sola o non applicarla mai.
+  applicala / No»), applicarla da sola o non applicarla mai. Se l'hai applicata per errore, nella pagina del paniere
+  il pulsante **Togli risposte della regola** riporta «senza risposta» le domande che avevano solo quella
+  risposta (non quelle che hai cambiato a mano).
 
 Limiti attuali:
 
-- **PDF scansionati**: senza testo selezionabile non è possibile leggere le domande, perché il riconoscimento
-  del testo (OCR) non è ancora disponibile. L'app lo segnala, indicando anche le singole pagine senza testo.
+- **PDF scansionati**: le pagine senza testo selezionabile vengono lette con il riconoscimento del testo dalle
+  immagini (OCR, Tesseract con il modello italiano incluso nell'app, tutto sul computer). Ci vogliono alcuni secondi
+  a pagina, al massimo 300 pagine per importazione; il testo letto così può contenere errori e le domande di
+  quelle pagine hanno un'affidabilità più bassa. I file delle soluzioni scansionati non vengono ancora letti.
 - **PDF protetti da password** o danneggiati non vengono aperti (messaggio esplicito).
 - Limiti di dimensione: 10 MB per i CSV, 50 MB e 2000 pagine per i PDF, 5000 domande per importazione.
 - La lettura riconosce la **struttura** del documento: l'affidabilità indicata riguarda l'estrazione, non la
@@ -191,7 +203,8 @@ chiave e consenso.
 - **Aggiungi un file .gguf** copia un modello che hai già nella cartella `modelli-ai\` della cartella dati.
   In alternativa puoi scaricare uno dei modelli consigliati (Qwen3 8B, circa 5 GB, oppure Qwen3 4B, circa 2,5 GB,
   licenza Apache 2.0) da Hugging Face: il download parte solo quando premi il pulsante, mostra l'avanzamento, si
-  può annullare e il file viene controllato (dimensione e formato) prima di usarlo. In modalità offline il
+  può annullare e il file viene controllato (dimensione e formato) prima di usarlo. Se si interrompe (rete,
+  chiusura dell'app), premendo **Riprendi** continua da dove era arrivato. In modalità offline il
   download è bloccato.
 - È il primo servizio locale usato dalle verifiche; **Prova il modello** fa una richiesta di prova. Il modello si
   carica alla prima richiesta (può volerci qualche decina di secondi) e resta in memoria fino a quando cambi
@@ -340,11 +353,11 @@ Comandi utili:
 
 `npm run dist:win` produce tre versioni, nessuna richiede diritti di amministratore:
 
-- `release\QUESITA-0.15.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
+- `release\QUESITA-0.16.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
   Start, si avvia in fretta e si disinstalla da Impostazioni di Windows › App. La disinstallazione non cancella i dati.
-- `release\QUESITA-0.15.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.16.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.15.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.16.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Tutte le versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un

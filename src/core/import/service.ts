@@ -247,6 +247,17 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
       return view(batch, saved)
     },
 
+    /** Sostituisce alcune domande della bozza con la divisione proposta dall'AI (già controllata). */
+    applyRepairs(id: unknown, repaired: ImportCandidate[]) {
+      const { batch, draft } = requireDraft(id)
+      const byKey = new Map(repaired.map((c) => [c.key, c]))
+      const next = draft.candidates.map((c) => (byKey.has(c.key) && !c.edited ? byKey.get(c.key)! : c))
+      const candidates = analyzeCandidates(next, store.existingQuestions(batch.paniereId))
+      const saved = { ...draft, candidates }
+      store.saveDraft(batch.id, saved)
+      return view(batch, saved)
+    },
+
     /** Cambia la mappatura delle colonne CSV: le domande vengono rilette dal file. */
     setCsvRoles(id: unknown, roles: unknown) {
       const { batch, draft } = requireDraft(id)

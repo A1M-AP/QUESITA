@@ -27,6 +27,7 @@ interface TextItem {
   width: number
   height: number
   hasEOL?: boolean
+  fontName?: string
 }
 
 export const MAX_PDF_PAGES = 2000
@@ -60,9 +61,10 @@ export async function extractPdfText(data: Uint8Array): Promise<PdfTextResult> {
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n)
       const content = await page.getTextContent()
-      const lines = itemsToLines(content.items as TextItem[])
+      const rows = itemsToRows(content.items as TextItem[])
+      const lines = rows.map((r) => r.text)
       if (lines.join('').trim().length === 0) pagesWithoutText.push(n)
-      pages.push({ page: n, lines })
+      pages.push({ page: n, lines, meta: rows.map((r) => ({ x: r.x, font: r.font })) })
       page.cleanup()
     }
     return { pages, pageCount: doc.numPages, pagesWithoutText }
@@ -71,7 +73,9 @@ export async function extractPdfText(data: Uint8Array): Promise<PdfTextResult> {
   }
 }
 
-type Part = { str: string; x: number; y: number; w: number; h: number }
+type Part = { str: string; x: number; y: number; w: number; h: number; font: string }
+/** Riga ricostruita, con il margine sinistro e il carattere del primo frammento (servono a capire la struttura). */
+export type Row = { text: string; x: number; font: string }
 
 /**
  * Ricostruisce le righe ordinando i frammenti per posizione verticale e orizzontale.
@@ -79,16 +83,20 @@ type Part = { str: string; x: number; y: number; w: number; h: number }
  * titoli e intestazioni a tutta larghezza restano al loro posto.
  */
 export function itemsToLines(items: TextItem[]): string[] {
+  return itemsToRows(items).map((r) => r.text)
+}
+
+export function itemsToRows(items: TextItem[]): Row[] {
   const parts: Part[] = items
     .filter((i) => typeof i.str === 'string' && i.str.trim() !== '')
     // Il testo ruotato (filigrane in diagonale come "BANCA DATI", scritte verticali a margine) non fa parte delle domande.
     .filter((i) => Math.abs(i.transform[1] ?? 0) < 0.01 && Math.abs(i.transform[2] ?? 0) < 0.01)
-    .map((i) => ({ str: i.str, x: i.transform[4] ?? 0, y: i.transform[5] ?? 0, w: i.width, h: Math.abs(i.height) || 10 }))
+    .map((i) => ({ str: i.str, x: i.transform[4] ?? 0, y: i.transform[5] ?? 0, w: i.width, h: Math.abs(i.height) || 10, font: i.fontName ?? '' }))
   const split = findGutter(parts)
   if (split === null) return rowsToLines(parts)
   const spanning = parts.filter((p) => crosses(p, split)).sort((a, b) => b.y - a.y)
   const rest = parts.filter((p) => !crosses(p, split))
-  const out: string[] = []
+  const out: Row[] = []
   // Fasce orizzontali separate dai titoli a tutta larghezza: in ognuna, colonna sinistra e poi destra.
   let top = Infinity
   for (const band of [...spanning.map((p) => p.y), -Infinity]) {
@@ -148,7 +156,7 @@ export function findGutter(parts: Part[]): number | null {
   return best.s
 }
 
-function rowsToLines(parts: Part[]): string[] {
+function rowsToLines(parts: Part[]): Row[] {
   // Raggruppa per riga con tolleranza pari a metà altezza del carattere.
   const rows: Array<{ y: number; h: number; items: typeof parts }> = []
   for (const p of parts) {
@@ -168,6 +176,8 @@ function rowsToLines(parts: Part[]): string[] {
       line += it.str
       lastEnd = it.x + it.w
     }
-    return line.replace(/\s+/g, ' ').trim()
+    // Il carattere della riga è quello del frammento più lungo (il numero "01." può avere un altro stile).
+    const main = r.items.reduce((a, b) => (b.str.length > a.str.length ? b : a))
+    return { text: line.replace(/\s+/g, ' ').trim(), x: Math.round(r.items[0]!.x * 10) / 10, font: main.font }
   })
 }

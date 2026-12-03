@@ -214,11 +214,11 @@ export function createCloudAi(deps: CloudDeps) {
   }
 
   /** Una richiesta, ritentata poco dopo se il servizio è solo sovraccarico (es. errore 503 dei piani gratuiti). */
-  async function call(p: AiProvider, system: string, user: string, signal: AbortSignal) {
+  async function call(p: AiProvider, system: string, user: string, signal: AbortSignal, maxTokens = MAX_TOKENS) {
     const sleep = deps.sleep ?? defaultSleep
     for (let attempt = 0; ; attempt++) {
       try {
-        return await callOnce(p, system, user, signal)
+        return await callOnce(p, system, user, signal, maxTokens)
       } catch (e) {
         const overloaded = e instanceof AiCallError && e.kind === 'server' && e.status !== undefined && [500, 502, 503, 504].includes(e.status)
         const delay = OVERLOAD_RETRY_DELAYS_MS[attempt]
@@ -230,13 +230,13 @@ export function createCloudAi(deps: CloudDeps) {
     }
   }
 
-  async function callOnce(p: AiProvider, system: string, user: string, signal: AbortSignal) {
+  async function callOnce(p: AiProvider, system: string, user: string, signal: AbortSignal, maxTokens = MAX_TOKENS) {
     const key = deps.secrets.get(p.id)
     if (key === null && scopeOf(p) === 'cloud') throw new AiCallError('auth', 'Chiave non salvata.')
     const day = today()
     try {
       const chat = p.id === BUILTIN_PROVIDER_ID && deps.builtin ? deps.builtin.chat : chatFor(p, key ?? '')
-      const res = await chat({ system, user, maxTokens: MAX_TOKENS, signal })
+      const res = await chat({ system, user, maxTokens, signal })
       deps.usage.record(day, p.id, { requests: 1, inputTokens: res.inputTokens, outputTokens: res.outputTokens, errors: 0 })
       return res
     } catch (e) {
@@ -289,7 +289,21 @@ export function createCloudAi(deps: CloudDeps) {
     }
   }
 
+  /**
+   * Una richiesta all'AI locale (integrata o servizio su questo computer), per compiti diversi dalla
+   * verifica (es. dividere le domande in importazione). I dati non lasciano il PC. null se non ce n'è una.
+   */
+  async function localChat(system: string, user: string, signal: AbortSignal, maxTokens = 6000): Promise<string | null> {
+    for (const p of usable('local')) {
+      if (!(await localReachable(p))) continue
+      const res = await call(p, system, user, signal, maxTokens)
+      return res.text
+    }
+    return null
+  }
+
   return {
+    localChat,
     verifier: makeVerifier('cloud'),
     localVerifier: makeVerifier('local'),
     providerState,

@@ -234,8 +234,8 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
           <div className="hint info-list">
             <p>
               <strong>PDF</strong>: domande numerate (“1.” o “1)”), opzioni con lettere (“a)”, “B.”). La risposta può essere
-              marcata con <code>*</code> o ✓, indicata con “Risposta: B” o in una sezione “Soluzioni” in fondo. I PDF
-              scansionati non sono ancora leggibili (OCR non disponibile).
+              marcata con <code>*</code> o ✓, indicata con “Risposta: B” o in una sezione “Soluzioni” in fondo. Le pagine
+              scansionate vengono lette con il riconoscimento del testo (OCR) sul computer: ci vuole qualche secondo a pagina.
             </p>
             <p>
               <strong>CSV</strong>: una riga per domanda, con colonne come Domanda, A, B, C, D, Risposta, Note. Potrai
@@ -461,6 +461,44 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
     }
   }
 
+  const [aiRepair, setAiRepair] = useState<{ count: number; available: boolean } | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  useEffect(() => {
+    if (!batchId || !view?.draft) return
+    let alive = true
+    call('importAiRepairCount', batchId)
+      .then((r) => alive && setAiRepair(r))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [batchId, view])
+  const runAiRepair = async () => {
+    setAiBusy(true)
+    try {
+      if (timer.current) {
+        clearTimeout(timer.current)
+        timer.current = null
+        await save()
+      }
+      const r = await call('importAiRepair', batchId)
+      version.current++
+      setView(r.view)
+      setCandidates(r.view.draft?.candidates ?? [])
+      latest.current = r.view.draft?.candidates ?? []
+      toast(
+        r.repaired
+          ? `L’AI ha diviso ${plural(r.repaired, 'domanda', 'domande')} su ${r.tried}${r.rejected ? ` (${r.rejected} proposte scartate perché cambiavano il testo)` : ''}`
+          : 'L’AI non ha trovato una divisione sicura: le domande restano come sono',
+        r.repaired ? 'success' : 'error'
+      )
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
   const commit = async () => {
     setCommitting(true)
     setCommitError(null)
@@ -561,6 +599,24 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
             />
 
             <div className="report">
+              {!!aiRepair?.count && (
+                <div className="solutions-box rule-box">
+                  <div>
+                    <strong>
+                      {plural(aiRepair.count, 'domanda ha', 'domande hanno')} una divisione incerta tra domanda, opzioni e risposta
+                    </strong>
+                    <p className="muted small">
+                      {aiRepair.available
+                        ? `L’AI locale (sul tuo computer, nessun dato esce) può proporre dove finisce la domanda e dove iniziano le risposte. Usa solo le parole del file: le proposte che cambiano il testo vengono scartate e non sceglie la risposta esatta.${aiRepair.count > 100 ? ' Ne sistema fino a 100 per volta.' : ''}`
+                        : 'Per farle sistemare all’AI serve un’AI locale: scegli un modello in Impostazioni › AI › AI integrata. Puoi anche correggerle a mano qui sotto.'}
+                    </p>
+                  </div>
+                  <button className="btn" onClick={() => void runAiRepair()} disabled={!aiRepair.available || aiBusy}>
+                    <Icon name={aiBusy ? 'loading' : 'ai'} />
+                    {aiBusy ? 'L’AI sta lavorando…' : 'Sistema con l’AI locale'}
+                  </button>
+                </div>
+              )}
               {view.draft!.report.detectedAnswerRule && (
                 <div className="banner banner-warn rule-ask" role="alert">
                   <div>
