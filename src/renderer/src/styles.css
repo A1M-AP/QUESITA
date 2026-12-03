@@ -1987,3 +1987,7 @@ kbd {
   background: rgba(15, 19, 26, 0.45);
   backdrop-filter: blur(3px);
 }
+/* Su schermi grandi il contenuto usa più larghezza, restando leggibile. */
+.content > * {
+  max-width: 1440px;
+}
