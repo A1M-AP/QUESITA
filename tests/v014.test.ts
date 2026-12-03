@@ -139,7 +139,9 @@ describe('PDF a due colonne', () => {
       it('DIRITTO COSTITUZIONALE', 213, 800, 170),
       ...left.map((s, i) => it(s, 12, 770 - i * 14)),
       ...right.map((s, i) => it(s, 280, 770 - i * 14)),
-      it('12 di 773', 270, 20, 40)
+      it('12 di 773', 270, 20, 40),
+      // Filigrana diagonale larghissima, come nella banca dati vera.
+      { str: 'BANCA DATI', transform: [77.59, 109.67, -109.67, 77.59, 97.52, 57.2], width: 824.2, height: 134.3 }
     ]
     expect(itemsToLines(items)).toEqual(['DIRITTO COSTITUZIONALE', ...left, ...right, '12 di 773'])
   })

@@ -81,6 +81,8 @@ type Part = { str: string; x: number; y: number; w: number; h: number }
 export function itemsToLines(items: TextItem[]): string[] {
   const parts: Part[] = items
     .filter((i) => typeof i.str === 'string' && i.str.trim() !== '')
+    // Il testo ruotato (filigrane in diagonale come "BANCA DATI", scritte verticali a margine) non fa parte delle domande.
+    .filter((i) => Math.abs(i.transform[1] ?? 0) < 0.01 && Math.abs(i.transform[2] ?? 0) < 0.01)
     .map((i) => ({ str: i.str, x: i.transform[4] ?? 0, y: i.transform[5] ?? 0, w: i.width, h: Math.abs(i.height) || 10 }))
   const split = findGutter(parts)
   if (split === null) return rowsToLines(parts)

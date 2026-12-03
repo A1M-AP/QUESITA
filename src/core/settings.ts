@@ -53,7 +53,7 @@ export const FREE_AI_PRESETS = [
   {
     name: 'Google Gemini (piano gratuito)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-flash-latest',
+    model: 'gemini-2.5-flash',
     keyPage: 'https://aistudio.google.com/apikey',
     note: 'Chiave gratuita da Google AI Studio. Nel piano gratuito Google può usare i contenuti inviati per migliorare i propri servizi.'
   },
