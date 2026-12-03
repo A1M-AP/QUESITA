@@ -86,13 +86,22 @@ const SECTIONS: GuideSection[] = [
             scegli tra come il sistema, chiaro, scuro e <strong>alto contrasto</strong>.
           </li>
           <li>
-            Il pulsante accanto al logo <strong>chiude il menu</strong> in formato compatto (solo icone) e lo riapre. La scelta resta
-            salvata.
+            Il pulsante in alto a sinistra, accanto a Indietro, <strong>riduce il menu</strong> a sole icone e lo riapre (anche con
+            Ctrl+B). La scelta resta salvata. Il <strong>logo QUESITA</strong> riporta sempre alla dashboard.
           </li>
           <li>
-            <strong>Esami</strong> raccoglie tutti gli appelli con il conto alla rovescia (in programma, passati, senza data).
-            <strong> Calendario</strong> li mostra mese per mese: scegli un giorno per vederli, aggiungerli o toglierli; doppio clic su un
-            giorno per aggiungere un esame, frecce per spostarti.
+            <strong>Calendario</strong> è la tua agenda: oltre agli esami puoi aggiungere <strong>webinar, lezioni, sessioni di studio,
+            scadenze e appuntamenti</strong>, con orario e luogo o link. Scegli un giorno per vedere, aggiungere o togliere; doppio clic
+            (o il tasto N) per un nuovo impegno; frecce per spostarti. Un trattino verde segna i giorni in cui hai studiato. Gli impegni
+            dei prossimi giorni compaiono anche nella dashboard.
+          </li>
+          <li>
+            <strong>Esami</strong> raccoglie tutti gli appelli con il conto alla rovescia. Per ogni esame la dashboard calcola un
+            <strong> piano di studio</strong>: quante domande fare al giorno per arrivare pronti.
+          </li>
+          <li>
+            <strong>Promemoria</strong>: QUESITA mostra una notifica di Windows qualche giorno prima di ogni esame e la mattina degli
+            impegni del giorno. Si scelgono in Impostazioni › Promemoria.
           </li>
           <li>
             Puoi <strong>trascinare i file</strong>: un PDF o CSV nella pagina Importa, qualsiasi file su una lezione. Trascinando un file
@@ -110,7 +119,9 @@ const SECTIONS: GuideSection[] = [
     body: (
       <>
         <p>
-          Da <strong>Importa</strong> scegli il paniere di destinazione e il file. Niente viene salvato finché non confermi.
+          Da <strong>Importa</strong> scegli il file: di base nasce un <strong>nuovo paniere</strong> con il nome del file, senza bisogno
+          di creare corsi o materie (puoi collegarlo a un corso o a una materia subito o più tardi, da “Modifica” nel paniere). In
+          alternativa scegli un paniere esistente. Niente viene salvato finché non confermi.
         </p>
         <h3>Formati</h3>
         <ul>
@@ -177,6 +188,12 @@ const SECTIONS: GuideSection[] = [
         <p>
           Ogni domanda nuova, importata o modificata entra da sola nella coda di verifica, che lavora in sottofondo. Dalla
           pagina <Go to={{ page: 'verification' }}>Verifiche</Go> puoi metterla in pausa, svuotarla o riprovare gli errori.
+        </p>
+        <p>
+          La pagina <Go to={{ page: 'review' }}>Revisione</Go> ti fa sistemare le domande una alla volta: in “Da rivedere” confermi o
+          correggi quelle segnalate dalla verifica; in “Senza risposta” completi quelle importate senza risposta, a mano (con le lettere
+          da tastiera), usando la proposta dell’AI se c’è, oppure abbinando al paniere un <strong>file delle soluzioni</strong> (PDF o
+          testo). Le proposte dell’AI vanno sempre controllate.
         </p>
         <h3>Cosa significano gli stati</h3>
         <div className="guide-legend">
@@ -456,6 +473,12 @@ const SECTIONS: GuideSection[] = [
         <span>Nel quiz, conferma la risposta scelta</span>
         <kbd>Esc</kbd>
         <span>Chiude una finestra di dialogo senza salvare</span>
+        <kbd>Ctrl+B</kbd>
+        <span>Riduce o riapre il menu</span>
+        <kbd>N</kbd>
+        <span>Nel calendario, nuovo impegno nel giorno scelto (frecce e PagSu/PagGiù per spostarsi)</span>
+        <kbd>A…F, Invio, →, Canc</kbd>
+        <span>In Revisione: segna le opzioni giuste, conferma o salva, salta, elimina</span>
       </div>
     )
   },

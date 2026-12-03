@@ -15,6 +15,7 @@ import { StudyPage } from './pages/study'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 import { PanieriPage } from './pages/panieri'
 import { CalendarPage, ExamsPage } from './pages/exams'
+import { ReviewPage } from './pages/review'
 
 interface NavItem {
   label: string
@@ -42,6 +43,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { label: 'Panieri', icon: 'layers', route: { page: 'panieri' }, match: ['panieri', 'paniere', 'new-question'] },
       { label: 'Domande', icon: 'question', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
       { label: 'Importa', icon: 'upload', route: { page: 'import' }, match: ['import', 'import-review'] },
+      { label: 'Revisione', icon: 'review', route: { page: 'review' }, match: ['review'] },
       { label: 'Verifiche', icon: 'verify', route: { page: 'verification' }, match: ['verification'] }
     ]
   },
@@ -114,7 +116,7 @@ export function App() {
   const [route, setRoute] = useState<Route>({ page: 'dashboard' })
   const [history, setHistory] = useState<Route[]>([])
   const [collapsed, setCollapsed] = useState(readCollapsed)
-  const toggleSidebar = () =>
+  const toggleSidebar = useCallback(() =>
     setCollapsed((c) => {
       try {
         localStorage.setItem(SIDEBAR_KEY, c ? '0' : '1')
@@ -122,7 +124,7 @@ export function App() {
         // Solo una preferenza di comodità.
       }
       return !c
-    })
+    }), [])
   const mainRef = useRef<HTMLElement>(null)
   const routeRef = useRef(route)
   routeRef.current = route
@@ -189,24 +191,28 @@ export function App() {
     }
   }, [goBack])
 
-  // F1 apre la guida da qualunque pagina.
+  // F1 apre la guida da qualunque pagina; Ctrl+B riduce o espande il menu.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F1') {
         e.preventDefault()
         navigate({ page: 'guide' })
       }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        toggleSidebar()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate])
+  }, [navigate, toggleSidebar])
 
   return (
     <NavContext.Provider value={navigate}>
       <ToastProvider>
         <div className={`layout${collapsed ? ' layout-collapsed' : ''}`}>
           <nav className="sidebar" aria-label="Navigazione principale">
-            <div className="brand">
+            <button className="brand" onClick={() => navigate({ page: 'dashboard' })} title="Vai alla dashboard" aria-label="QUESITA: vai alla dashboard">
               <BrandMark size={collapsed ? 36 : 34} />
               {!collapsed && (
                 <span className="brand-text">
@@ -214,15 +220,6 @@ export function App() {
                   <span className="brand-payoff">Preparati. Esercitati. Supera.</span>
                 </span>
               )}
-            </div>
-            <button
-              className="sidebar-collapse"
-              onClick={toggleSidebar}
-              aria-expanded={!collapsed}
-              title={collapsed ? 'Espandi il menu' : 'Riduci il menu'}
-              aria-label={collapsed ? 'Espandi il menu' : 'Riduci il menu'}
-            >
-              <Icon name={collapsed ? 'expand' : 'collapse'} size={18} />
             </button>
             <div className="sidebar-scroll">
               {NAV_GROUPS.map((g) => (
@@ -263,6 +260,15 @@ export function App() {
           </nav>
           <div className="main-col">
             <header className="topbar">
+              <button
+                className="btn btn-ghost btn-icon topbar-btn sidebar-collapse"
+                onClick={toggleSidebar}
+                aria-expanded={!collapsed}
+                title={`${collapsed ? 'Espandi il menu' : 'Riduci il menu'} (Ctrl+B)`}
+                aria-label={collapsed ? 'Espandi il menu' : 'Riduci il menu'}
+              >
+                <Icon name={collapsed ? 'expand' : 'collapse'} size={19} />
+              </button>
               <button
                 className="btn btn-ghost topbar-btn"
                 disabled={history.length === 0}
@@ -316,6 +322,8 @@ function Page({ route }: { route: Route }) {
       return <ImportReviewPage key={route.batchId} batchId={route.batchId} />
     case 'verification':
       return <VerificationPage />
+    case 'review':
+      return <ReviewPage key={`${route.tab ?? ''}-${route.paniereId ?? ''}`} tab={route.tab} paniereId={route.paniereId} />
     case 'quiz':
       return <QuizHomePage />
     case 'study':

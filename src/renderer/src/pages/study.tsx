@@ -316,8 +316,11 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
               </div>
               {ttsAvailable && voices.length > 0 && langVoices.length === 0 && (
                 <p className="banner banner-info small no-print">
-                  Nessuna voce installata per questa lingua: Windows userà la voce predefinita, con pronuncia non corretta. Puoi aggiungere
-                  voci da Impostazioni di Windows › Ora e lingua › Voce.
+                  Nessuna voce installata per questa lingua: Windows userà la voce predefinita, con pronuncia non corretta. Aggiungi la voce
+                  da Impostazioni di Windows › Ora e lingua › Voce › Aggiungi voci, poi riavvia QUESITA.{' '}
+                  <button type="button" className="link small" onClick={() => void call('openSpeechSettings')}>
+                    <Icon name="volume" size={13} /> Apri le impostazioni Voce di Windows
+                  </button>
                 </p>
               )}
 

@@ -283,6 +283,10 @@ export function QuizHomePage() {
         {(c) =>
           c.all > 0 && (
             <div className="actions quick-actions">
+              <button className="btn btn-primary" disabled={c.due === 0} onClick={() => void quick('due')} title="Ripetizione spaziata: le domande che è ora di ripassare">
+                <Icon name="zap" />
+                Ripasso di oggi ({c.due})
+              </button>
               <button className="btn" disabled={c.wrong === 0} onClick={() => void quick('wrong')}><Icon name="repeat" />
                 Ripassa le sbagliate ({c.wrong})
               </button>

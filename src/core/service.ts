@@ -5,6 +5,7 @@
 import { ZodError, type ZodType } from 'zod'
 import { fromZodError, notFound } from './errors'
 import {
+  agendaEventInput,
   courseInput,
   examInput,
   paniereInput,
@@ -46,6 +47,18 @@ export function createService(
   clock: () => Date = () => new Date(),
   hooks: ServiceHooks = {}
 ) {
+  /** Un paniere in una materia sta anche nel corso della materia; senza materia può avere solo il corso o niente. */
+  const placePaniere = <T extends { subjectId: Id | null; courseId: Id | null }>(v: T): T => {
+    if (v.subjectId) return { ...v, courseId: must(repo.getSubject(v.subjectId), 'Materia').courseId }
+    if (v.courseId) must(repo.getCourse(v.courseId), 'Corso')
+    return v
+  }
+  const checkEventSubject = <T extends { subjectId: Id | null }>(v: T): T => {
+    if (v.subjectId) must(repo.getSubject(v.subjectId), 'Materia')
+    return v
+  }
+  const optDate = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+
   return {
     dashboard: () => repo.dashboard(clock().toISOString().slice(0, 10)),
 
@@ -86,17 +99,12 @@ export function createService(
     deleteExam: (id: unknown) => must(repo.deleteExam(checkId(id)) || null, 'Esame'),
 
     listPanieri: (subjectId: unknown) => repo.listPanieri(checkId(subjectId)),
+    listCoursePanieri: (courseId: unknown) => repo.listCoursePanieri(checkId(courseId)),
+    listAllPanieri: () => repo.listAllPanieri(),
     getPaniere: (id: unknown) => must(repo.getPaniere(checkId(id)), 'Paniere'),
-    createPaniere: (input: unknown) => {
-      const valid = parse(paniereInput, input)
-      must(repo.getSubject(valid.subjectId), 'Materia')
-      return repo.createPaniere(valid)
-    },
-    updatePaniere: (id: unknown, input: unknown) => {
-      const valid = parse(paniereInput, input)
-      must(repo.getSubject(valid.subjectId), 'Materia')
-      return must(repo.updatePaniere(checkId(id), valid), 'Paniere')
-    },
+    createPaniere: (input: unknown) => repo.createPaniere(placePaniere(parse(paniereInput, input))),
+    updatePaniere: (id: unknown, input: unknown) =>
+      must(repo.updatePaniere(checkId(id), placePaniere(parse(paniereInput, input))), 'Paniere'),
     deletePaniere: (id: unknown) => must(repo.deletePaniere(checkId(id)) || null, 'Paniere'),
     paniereDeleteImpact: (id: unknown) => repo.paniereDeleteImpact(checkId(id)),
 
@@ -116,7 +124,13 @@ export function createService(
       hooks.onQuestionSaved?.(q.id)
       return q
     },
-    deleteQuestion: (id: unknown) => must(repo.deleteQuestion(checkId(id)) || null, 'Domanda')
+    deleteQuestion: (id: unknown) => must(repo.deleteQuestion(checkId(id)) || null, 'Domanda'),
+
+    listAgenda: (from?: unknown, to?: unknown) => repo.listAgenda(optDate(from), optDate(to)),
+    createAgendaEvent: (input: unknown) => repo.createAgendaEvent(checkEventSubject(parse(agendaEventInput, input))),
+    updateAgendaEvent: (id: unknown, input: unknown) =>
+      must(repo.updateAgendaEvent(checkId(id), checkEventSubject(parse(agendaEventInput, input))), 'Impegno'),
+    deleteAgendaEvent: (id: unknown) => must(repo.deleteAgendaEvent(checkId(id)) || null, 'Impegno')
   }
 }
 

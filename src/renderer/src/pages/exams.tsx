@@ -1,11 +1,12 @@
 /**
- * Esami e calendario: sezione dedicata agli appelli e calendario mensile (stile iOS)
- * da cui aggiungere, modificare ed eliminare gli esami.
+ * Esami e calendario: sezione dedicata agli appelli e calendario mensile (stile iOS) che fa
+ * da agenda personale: esami, webinar, lezioni, scadenze e altri impegni.
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { AGENDA_KIND_LABEL, AGENDA_KINDS, type AgendaEvent, type AgendaKind } from '../../../core/model'
 import type { ExamWithPath } from '../../../shared/api'
 import { call, errorMessage, fieldErrors } from '../api'
-import { Icon, IconBadge } from '../components/icons'
+import { Icon, IconBadge, type IconName } from '../components/icons'
 import { ConfirmDialog, EmptyState, Field, LoadState, Modal, PageHeader, plural, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
 
@@ -343,28 +344,258 @@ function monthCells(year: number, month: number): Date[] {
   return Array.from({ length: weeks * 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
 }
 
+// ---------------------------------------------------------------------------
+// Agenda personale: webinar, lezioni, scadenze e altri impegni
+// ---------------------------------------------------------------------------
+
+export const KIND_STYLE: Record<AgendaKind, { color: string; icon: IconName }> = {
+  webinar: { color: '#2563eb', icon: 'webinar' },
+  lezione: { color: '#0d9488', icon: 'lesson' },
+  studio: { color: '#059669', icon: 'book' },
+  scadenza: { color: '#dc2626', icon: 'flag' },
+  appuntamento: { color: '#d97706', icon: 'clock' },
+  altro: { color: '#64748b', icon: 'calendar' }
+}
+
+export const timeText = (e: Pick<AgendaEvent, 'startTime' | 'endTime'>) =>
+  e.startTime ? (e.endTime ? `${e.startTime}–${e.endTime}` : e.startTime) : 'Tutto il giorno'
+
+/** Un luogo che è un link https si apre nel browser; il resto è testo. */
+export function Place({ text }: { text: string }) {
+  if (!text) return null
+  const url = /^https:\/\/\S+$/i.test(text.trim()) ? text.trim() : null
+  return url ? (
+    <a className="link small truncate" href={url} target="_blank" rel="noreferrer" title={url}>
+      <Icon name="link" size={13} />
+      Apri il link
+    </a>
+  ) : (
+    <span className="muted small truncate" title={text}>
+      <Icon name="place" size={13} /> {text}
+    </span>
+  )
+}
+
+/** Finestra per creare o modificare un impegno dell'agenda. */
+export function EventDialog({
+  subjects,
+  initial,
+  defaultDate,
+  onClose,
+  onSaved
+}: {
+  subjects: SubjectRow[]
+  initial?: AgendaEvent
+  defaultDate?: string
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const toast = useToast()
+  const [title, setTitle] = useState(initial?.title ?? '')
+  const [kind, setKind] = useState<AgendaKind>(initial?.kind ?? 'webinar')
+  const [date, setDate] = useState(initial?.date ?? defaultDate ?? todayIso())
+  const [allDay, setAllDay] = useState(initial ? !initial.startTime : false)
+  const [start, setStart] = useState(initial?.startTime ?? '15:00')
+  const [end, setEnd] = useState(initial?.endTime ?? '')
+  const [location, setLocation] = useState(initial?.location ?? '')
+  const [subjectId, setSubjectId] = useState(initial?.subjectId ?? '')
+  const [notes, setNotes] = useState(initial?.notes ?? '')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    setErrors({})
+    try {
+      const v = {
+        title,
+        kind,
+        date,
+        startTime: allDay || !start ? null : start,
+        endTime: allDay || !end ? null : end,
+        location,
+        notes,
+        subjectId: subjectId || null
+      }
+      if (initial) await call('updateAgendaEvent', initial.id, v)
+      else await call('createAgendaEvent', v)
+      toast(initial ? 'Impegno aggiornato' : 'Impegno aggiunto')
+      onSaved()
+    } catch (err) {
+      setErrors(fieldErrors(err))
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={initial ? 'Modifica impegno' : 'Nuovo impegno'} open onClose={onClose}>
+      <form onSubmit={submit} noValidate>
+        <div className="kind-picker" role="radiogroup" aria-label="Tipo di impegno">
+          {AGENDA_KINDS.map((k) => (
+            <button
+              type="button"
+              key={k}
+              role="radio"
+              aria-checked={kind === k}
+              className={`kind-chip${kind === k ? ' active' : ''}`}
+              style={{ ['--kind' as string]: KIND_STYLE[k].color }}
+              onClick={() => setKind(k)}
+            >
+              <Icon name={KIND_STYLE[k].icon} size={15} />
+              {AGENDA_KIND_LABEL[k]}
+            </button>
+          ))}
+        </div>
+        <Field label="Titolo" error={errors.title} hint="Ad esempio: Webinar di orientamento, Consegna tesina">
+          {(p) => <input {...p} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={200} />}
+        </Field>
+        <div className="form-row">
+          <Field label="Giorno" error={errors.date}>
+            {(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}
+          </Field>
+          <Field label="Inizio" error={errors.startTime}>
+            {(p) => <input {...p} type="time" value={start} disabled={allDay} onChange={(e) => setStart(e.target.value)} />}
+          </Field>
+          <Field label="Fine (facoltativa)" error={errors.endTime}>
+            {(p) => <input {...p} type="time" value={end} disabled={allDay} onChange={(e) => setEnd(e.target.value)} />}
+          </Field>
+        </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+          Tutto il giorno
+        </label>
+        <Field label="Luogo o link (facoltativo)" error={errors.location} hint="Un indirizzo https si apre con un clic.">
+          {(p) => <input {...p} value={location} onChange={(e) => setLocation(e.target.value)} maxLength={1000} />}
+        </Field>
+        {subjects.length > 0 && (
+          <Field label="Materia (facoltativa)" error={errors.subjectId}>
+            {(p) => (
+              <select {...p} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+                <option value="">Nessuna</option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.courseName} › {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+        <Field label="Note (facoltative)" error={errors.notes}>
+          {(p) => <textarea {...p} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}
+        </Field>
+        {error && !Object.keys(errors).length && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            <Icon name="close" />
+            Annulla
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            <Icon name="save" />
+            {busy ? 'Salvataggio…' : 'Salva'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/** Voce del calendario: un esame o un impegno, con data e ordinamento comuni. */
+export type AgendaItem =
+  | { type: 'exam'; id: string; date: string; sort: string; title: string; color: string; exam: ExamWithPath }
+  | { type: 'event'; id: string; date: string; sort: string; title: string; color: string; event: AgendaEvent }
+
+export function agendaItems(exams: ExamWithPath[], events: AgendaEvent[]): AgendaItem[] {
+  const out: AgendaItem[] = []
+  for (const e of exams) {
+    if (e.date) out.push({ type: 'exam', id: e.id, date: e.date, sort: `${e.date} 00`, title: e.name, color: subjectColor(e.subjectId), exam: e })
+  }
+  for (const ev of events) {
+    out.push({ type: 'event', id: ev.id, date: ev.date, sort: `${ev.date} ${ev.startTime ?? '01'}`, title: ev.title, color: KIND_STYLE[ev.kind].color, event: ev })
+  }
+  return out.sort((a, b) => a.sort.localeCompare(b.sort))
+}
+
+function useCalendarData() {
+  return useLoad(async () => {
+    const from = isoDay(new Date(new Date().getFullYear() - 1, 0, 1))
+    return {
+      exams: await call('examsAll'),
+      events: await call('listAgenda'),
+      subjects: await call('dashboardSubjects'),
+      studied: await call('studyDays', from)
+    }
+  }, [])
+}
+
+function useEventActions(reload: () => void) {
+  const toast = useToast()
+  const [editing, setEditing] = useState<{ event?: AgendaEvent; date?: string } | null>(null)
+  const [deleting, setDeleting] = useState<AgendaEvent | null>(null)
+  const dialogs = (subjects: SubjectRow[]) => (
+    <>
+      {editing && (
+        <EventDialog
+          subjects={subjects}
+          initial={editing.event}
+          defaultDate={editing.date}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Eliminare l’impegno?"
+        danger
+        confirmLabel="Elimina"
+        message={<p>“{deleting?.title}” verrà tolto dall’agenda.</p>}
+        onCancel={() => setDeleting(null)}
+        onConfirm={async () => {
+          await call('deleteAgendaEvent', deleting!.id)
+          setDeleting(null)
+          toast('Impegno eliminato')
+          reload()
+        }}
+      />
+    </>
+  )
+  return { add: (date?: string) => setEditing({ date }), edit: (event: AgendaEvent) => setEditing({ event }), remove: setDeleting, dialogs }
+}
+
 export function CalendarPage({ date }: { date?: string }) {
-  const data = useExamData()
+  const data = useCalendarData()
   const actions = useExamActions(data.reload)
+  const events = useEventActions(data.reload)
   const [selected, setSelected] = useState(date ?? todayIso())
   const [view, setView] = useState(() => {
     const d = parseDay(date ?? todayIso())
     return { y: d.getFullYear(), m: d.getMonth() }
   })
-  const move = (delta: number) => setView((v) => {
-    const d = new Date(v.y, v.m + delta, 1)
-    return { y: d.getFullYear(), m: d.getMonth() }
-  })
+  const move = (delta: number) =>
+    setView((v) => {
+      const d = new Date(v.y, v.m + delta, 1)
+      return { y: d.getFullYear(), m: d.getMonth() }
+    })
   const goToday = () => {
     const t = new Date()
     setView({ y: t.getFullYear(), m: t.getMonth() })
     setSelected(todayIso())
   }
-  // Frecce della tastiera: giorno precedente o successivo; Pagina su/giù: mese.
+  // Frecce: giorno precedente o successivo; Pagina su/giù: mese; N: nuovo impegno.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return
-      if (document.querySelector('dialog[open]')) return
+      if (document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return
       const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]
       if (step) {
         e.preventDefault()
@@ -375,6 +606,9 @@ export function CalendarPage({ date }: { date?: string }) {
       } else if (e.key === 'PageUp' || e.key === 'PageDown') {
         e.preventDefault()
         move(e.key === 'PageUp' ? -1 : 1)
+      } else if (e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        events.add(selected)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -388,23 +622,32 @@ export function CalendarPage({ date }: { date?: string }) {
     <>
       <PageHeader
         title="Calendario"
-        subtitle="Gli esami giorno per giorno. Scegli un giorno per vedere, aggiungere o togliere esami."
+        subtitle="La tua agenda: esami, webinar, lezioni e altri impegni. Scegli un giorno per vedere, aggiungere o togliere."
         icon="calendar"
         tone="danger"
         actions={
-          <button className="btn btn-primary" disabled={!data.data?.subjects.length} onClick={() => actions.add(selected)}>
-            <Icon name="calendarAdd" />
-            Nuovo esame
-          </button>
+          <>
+            <button className="btn" disabled={!data.data?.subjects.length} onClick={() => actions.add(selected)}>
+              <Icon name="exam" />
+              Nuovo esame
+            </button>
+            <button className="btn btn-primary" onClick={() => events.add(selected)}>
+              <Icon name="calendarAdd" />
+              Nuovo impegno
+            </button>
+          </>
         }
       />
       <LoadState state={data}>
-        {({ exams, subjects }) => {
-          const byDay = new Map<string, ExamWithPath[]>()
-          for (const e of exams) if (e.date) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e])
-          const dayExams = byDay.get(selected) ?? []
-          const monthCount = exams.filter((e) => e.date && parseDay(e.date).getMonth() === view.m && parseDay(e.date).getFullYear() === view.y).length
-          const upcoming = exams.filter((e) => e.date && e.date >= today).sort((a, b) => a.date!.localeCompare(b.date!)).slice(0, 5)
+        {({ exams, events: evs, subjects, studied }) => {
+          const items = agendaItems(exams, evs)
+          const byDay = new Map<string, AgendaItem[]>()
+          for (const it of items) byDay.set(it.date, [...(byDay.get(it.date) ?? []), it])
+          const studiedDays = new Map(studied.map((d) => [d.day, d]))
+          const dayItems = byDay.get(selected) ?? []
+          const dayStudy = studiedDays.get(selected)
+          const monthCount = items.filter((it) => parseDay(it.date).getMonth() === view.m && parseDay(it.date).getFullYear() === view.y).length
+          const upcoming = items.filter((it) => it.date >= today).slice(0, 6)
           const sel = parseDay(selected)
           return (
             <div className="calendar-layout">
@@ -413,15 +656,15 @@ export function CalendarPage({ date }: { date?: string }) {
                   <h2>
                     <span className="ios-cal-month">{cap(MONTHS[view.m]!)}</span> <span className="ios-cal-year">{view.y}</span>
                   </h2>
-                  <span className="muted small">{plural(monthCount, 'esame', 'esami')}</span>
+                  <span className="muted small">{plural(monthCount, 'voce', 'voci')}</span>
                   <span className="ios-cal-nav">
                     <button className="btn btn-small btn-ghost" onClick={goToday}>
                       Oggi
                     </button>
-                    <button className="btn btn-small btn-ghost btn-icon" aria-label="Mese precedente" onClick={() => move(-1)}>
+                    <button className="btn btn-small btn-ghost btn-icon" aria-label="Mese precedente" title="Mese precedente (PagSu)" onClick={() => move(-1)}>
                       <Icon name="prev" />
                     </button>
-                    <button className="btn btn-small btn-ghost btn-icon" aria-label="Mese successivo" onClick={() => move(1)}>
+                    <button className="btn btn-small btn-ghost btn-icon" aria-label="Mese successivo" title="Mese successivo (PagGiù)" onClick={() => move(1)}>
                       <Icon name="forward" />
                     </button>
                   </span>
@@ -436,100 +679,147 @@ export function CalendarPage({ date }: { date?: string }) {
                     const iso = isoDay(d)
                     const list = byDay.get(iso) ?? []
                     const outside = d.getMonth() !== view.m
+                    const st = studiedDays.get(iso)
                     return (
                       <button
                         key={iso}
                         role="gridcell"
                         aria-selected={iso === selected}
-                        aria-label={`${d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}${list.length ? `, ${plural(list.length, 'esame', 'esami')}` : ''}`}
-                        className={`ios-day${outside ? ' outside' : ''}${iso === today ? ' today' : ''}${iso === selected ? ' selected' : ''}${(d.getDay() + 6) % 7 >= 5 ? ' weekend' : ''}`}
+                        aria-label={`${d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}${list.length ? `, ${plural(list.length, 'voce', 'voci')}` : ''}${st ? ', giorno di studio' : ''}`}
+                        className={`ios-day${outside ? ' outside' : ''}${iso === today ? ' today' : ''}${iso === selected ? ' selected' : ''}${(d.getDay() + 6) % 7 >= 5 ? ' weekend' : ''}${st ? ' studied' : ''}`}
                         onClick={() => {
                           setSelected(iso)
                           if (outside) setView({ y: d.getFullYear(), m: d.getMonth() })
                         }}
-                        onDoubleClick={() => subjects.length && actions.add(iso)}
+                        onDoubleClick={() => events.add(iso)}
                       >
                         <span className="ios-day-num">{d.getDate()}</span>
-                        <span className="ios-day-dots">
-                          {list.slice(0, 3).map((e) => (
-                            <span key={e.id} className="ios-dot" style={{ background: subjectColor(e.subjectId) }} />
+                        <span className="ios-day-chips">
+                          {list.slice(0, 2).map((it) => (
+                            <span key={it.id} className={`ios-chip${it.type === 'exam' ? ' ios-chip-exam' : ''}`} style={{ ['--kind' as string]: it.color }}>
+                              {it.type === 'event' && it.event.startTime ? `${it.event.startTime} ` : ''}
+                              {it.title}
+                            </span>
+                          ))}
+                          {list.length > 2 && <span className="ios-chip-more">+{list.length - 2}</span>}
+                        </span>
+                        <span className="ios-day-dots" aria-hidden="true">
+                          {list.slice(0, 3).map((it) => (
+                            <span key={it.id} className="ios-dot" style={{ background: it.color }} />
                           ))}
                         </span>
                       </button>
                     )
                   })}
                 </div>
-                <p className="muted small ios-cal-hint">Doppio clic su un giorno per aggiungere un esame. Frecce per cambiare giorno.</p>
+                <p className="muted small ios-cal-hint">
+                  Doppio clic su un giorno (o tasto N) per un nuovo impegno. Frecce per cambiare giorno. Il trattino verde segna i giorni in cui hai
+                  studiato.
+                </p>
               </section>
 
               <aside className="calendar-side">
-                <section className="panel day-panel" aria-label="Esami del giorno">
+                <section className="panel day-panel" aria-label="Agenda del giorno">
                   <div className="day-panel-head">
                     <div>
                       <p className="eyebrow">{selected === today ? 'Oggi' : cap(sel.toLocaleDateString('it-IT', { weekday: 'long' }))}</p>
                       <h2>{sel.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</h2>
                     </div>
-                    <button className="btn btn-small" disabled={!subjects.length} onClick={() => actions.add(selected)}>
-                      <Icon name="plus" size={15} />
-                      Aggiungi
-                    </button>
+                    <span className="day-panel-add">
+                      <button className="btn btn-small" onClick={() => events.add(selected)} title="Nuovo impegno in questo giorno">
+                        <Icon name="plus" size={15} />
+                        Impegno
+                      </button>
+                      <button className="btn btn-small btn-ghost" disabled={!subjects.length} onClick={() => actions.add(selected)} title="Nuovo esame in questo giorno">
+                        <Icon name="exam" size={15} />
+                        Esame
+                      </button>
+                    </span>
                   </div>
-                  {dayExams.length === 0 ? (
-                    <p className="muted small">Nessun esame in questo giorno.</p>
+                  {dayStudy && (
+                    <p className="study-note">
+                      <Icon name="flame" size={14} />
+                      Hai risposto a {plural(dayStudy.correct + dayStudy.wrong, 'domanda', 'domande')} ({dayStudy.correct} giuste)
+                    </p>
+                  )}
+                  {dayItems.length === 0 ? (
+                    <p className="muted small">Niente in programma in questo giorno.</p>
                   ) : (
                     <ul className="day-events">
-                      {dayExams.map((e) => (
-                        <li key={e.id} className="day-event" style={{ ['--subject' as string]: subjectColor(e.subjectId) }}>
-                          <div className="min0">
-                            <strong className="clamp-2">{e.name}</strong>
-                            <span className="muted small truncate">
-                              {e.subjectName} · {e.courseName}
+                      {dayItems.map((it) =>
+                        it.type === 'exam' ? (
+                          <li key={it.id} className="day-event" style={{ ['--subject' as string]: it.color }}>
+                            <div className="min0">
+                              <span className="kind-tag" style={{ ['--kind' as string]: it.color }}>
+                                <Icon name="exam" size={12} /> Esame
+                              </span>
+                              <strong className="clamp-2">{it.exam.name}</strong>
+                              <span className="muted small truncate">
+                                {it.exam.subjectName} · {it.exam.courseName}
+                              </span>
+                              {it.exam.notes && <span className="muted small clamp-2">{it.exam.notes}</span>}
+                            </div>
+                            <span className="exam-actions">
+                              <button className="btn btn-small btn-ghost btn-icon" aria-label={`Modifica ${it.exam.name}`} title="Modifica" onClick={() => actions.edit(it.exam)}>
+                                <Icon name="edit" />
+                              </button>
+                              <button className="btn btn-small btn-ghost btn-icon btn-danger-ghost" aria-label={`Elimina ${it.exam.name}`} title="Elimina" onClick={() => actions.remove(it.exam)}>
+                                <Icon name="trash" />
+                              </button>
                             </span>
-                            {e.notes && <span className="muted small clamp-2">{e.notes}</span>}
-                          </div>
-                          <span className="exam-actions">
-                            <button className="btn btn-small btn-ghost btn-icon" aria-label={`Modifica ${e.name}`} title="Modifica" onClick={() => actions.edit(e)}>
-                              <Icon name="edit" />
-                            </button>
-                            <button className="btn btn-small btn-ghost btn-icon btn-danger-ghost" aria-label={`Elimina ${e.name}`} title="Elimina" onClick={() => actions.remove(e)}>
-                              <Icon name="trash" />
-                            </button>
-                          </span>
+                          </li>
+                        ) : (
+                          <li key={it.id} className="day-event" style={{ ['--subject' as string]: it.color }}>
+                            <div className="min0">
+                              <span className="kind-tag" style={{ ['--kind' as string]: it.color }}>
+                                <Icon name={KIND_STYLE[it.event.kind].icon} size={12} /> {AGENDA_KIND_LABEL[it.event.kind]} · {timeText(it.event)}
+                              </span>
+                              <strong className="clamp-2">{it.event.title}</strong>
+                              <Place text={it.event.location} />
+                              {it.event.notes && <span className="muted small clamp-2">{it.event.notes}</span>}
+                            </div>
+                            <span className="exam-actions">
+                              <button className="btn btn-small btn-ghost btn-icon" aria-label={`Modifica ${it.event.title}`} title="Modifica" onClick={() => events.edit(it.event)}>
+                                <Icon name="edit" />
+                              </button>
+                              <button className="btn btn-small btn-ghost btn-icon btn-danger-ghost" aria-label={`Elimina ${it.event.title}`} title="Elimina" onClick={() => events.remove(it.event)}>
+                                <Icon name="trash" />
+                              </button>
+                            </span>
+                          </li>
+                        )
+                      )}
+                    </ul>
+                  )}
+                </section>
+                <section className="panel" aria-label="In arrivo">
+                  <p className="eyebrow">In arrivo</p>
+                  {upcoming.length === 0 ? (
+                    <p className="muted small">Niente in programma.</p>
+                  ) : (
+                    <ul className="upcoming-mini">
+                      {upcoming.map((it) => (
+                        <li key={it.id}>
+                          <button
+                            className="upcoming-mini-btn"
+                            onClick={() => {
+                              setSelected(it.date)
+                              const p = parseDay(it.date)
+                              setView({ y: p.getFullYear(), m: p.getMonth() })
+                            }}
+                          >
+                            <span className="ios-dot" style={{ background: it.color }} />
+                            <span className="min0 truncate">{it.title}</span>
+                            <span className="muted small nowrap">{countdownText(daysFromToday(it.date))}</span>
+                          </button>
                         </li>
                       ))}
                     </ul>
                   )}
                 </section>
-                <section className="panel" aria-label="Prossimi esami">
-                  <p className="eyebrow">In arrivo</p>
-                  {upcoming.length === 0 ? (
-                    <p className="muted small">Nessun esame in programma.</p>
-                  ) : (
-                    <ul className="upcoming-mini">
-                      {upcoming.map((e) => {
-                        const d = daysFromToday(e.date!)
-                        return (
-                          <li key={e.id}>
-                            <button
-                              className="upcoming-mini-btn"
-                              onClick={() => {
-                                setSelected(e.date!)
-                                const p = parseDay(e.date!)
-                                setView({ y: p.getFullYear(), m: p.getMonth() })
-                              }}
-                            >
-                              <span className="ios-dot" style={{ background: subjectColor(e.subjectId) }} />
-                              <span className="min0 truncate">{e.name}</span>
-                              <span className="muted small nowrap">{countdownText(d)}</span>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </section>
               </aside>
               {actions.dialogs(subjects)}
+              {events.dialogs(subjects)}
             </div>
           )
         }}

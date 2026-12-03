@@ -9,7 +9,10 @@ import type {
   DeleteImpact,
   Exam,
   Id,
+  AgendaEvent,
+  AgendaKind,
   Paniere,
+  PaniereWithPath,
   Question,
   QuestionKind,
   QuestionListItem,
@@ -23,6 +26,7 @@ import type {
   QuesitaRepository,
   ValidCourse,
   ValidExam,
+  ValidAgendaEvent,
   ValidPaniere,
   ValidQuestionFilter,
   ValidSubject
@@ -61,14 +65,46 @@ const toExam = (r: Row): Exam => ({
   updatedAt: str(r.updated_at)
 })
 
+const nullable = (v: unknown): string | null => (v === null || v === undefined || v === '' ? null : String(v))
+
 const toPaniere = (r: Row): Paniere => ({
   id: str(r.id),
-  subjectId: str(r.subject_id),
+  courseId: nullable(r.course_id),
+  subjectId: nullable(r.subject_id),
   name: str(r.name),
   description: str(r.description),
   createdAt: str(r.created_at),
   updatedAt: str(r.updated_at)
 })
+
+const toPaniereWithPath = (r: Row): PaniereWithPath => ({
+  ...toPaniere(r),
+  questionCount: num(r.question_count),
+  subjectName: str(r.subject_name),
+  courseName: str(r.course_name)
+})
+
+const toAgendaEvent = (r: Row): AgendaEvent => ({
+  id: str(r.id),
+  title: str(r.title),
+  kind: str(r.kind) as AgendaKind,
+  date: str(r.event_date),
+  startTime: nullable(r.start_time),
+  endTime: nullable(r.end_time),
+  location: str(r.location),
+  notes: str(r.notes),
+  subjectId: nullable(r.subject_id),
+  createdAt: str(r.created_at),
+  updatedAt: str(r.updated_at)
+})
+
+/** Paniere con conteggio e percorso; il corso è quello del paniere (anche se senza materia). */
+const PANIERE_WITH_PATH = `
+  SELECT p.*, s.name AS subject_name, c.name AS course_name,
+         (SELECT COUNT(*) FROM questions q WHERE q.paniere_id = p.id) AS question_count
+  FROM panieri p
+  LEFT JOIN subjects s ON s.id = p.subject_id
+  LEFT JOIN courses c ON c.id = p.course_id`
 
 const toOption = (r: Row): QuestionOption => ({
   id: str(r.id),
@@ -154,7 +190,7 @@ export class SqliteRepository implements QuesitaRepository {
         id
       ),
       panieri: this.count(
-        'SELECT COUNT(*) n FROM panieri p JOIN subjects s ON s.id = p.subject_id WHERE s.course_id = ?',
+        'SELECT COUNT(*) n FROM panieri p WHERE p.course_id = ?',
         id
       ),
       questions: this.count(
@@ -194,15 +230,19 @@ export class SqliteRepository implements QuesitaRepository {
   }
 
   updateSubject(id: Id, input: ValidSubject): Subject | null {
-    const changed = this.run(
-      'UPDATE subjects SET course_id = ?, name = ?, description = ?, updated_at = ? WHERE id = ?',
-      input.courseId,
-      input.name,
-      input.description,
-      this.now(),
-      id
-    )
-    return changed ? this.getSubject(id) : null
+    return transaction(this.db, () => {
+      const changed = this.run(
+        'UPDATE subjects SET course_id = ?, name = ?, description = ?, updated_at = ? WHERE id = ?',
+        input.courseId,
+        input.name,
+        input.description,
+        this.now(),
+        id
+      )
+      // I panieri della materia seguono la materia nel nuovo corso.
+      if (changed) this.run('UPDATE panieri SET course_id = ? WHERE subject_id = ?', input.courseId, id)
+      return changed ? this.getSubject(id) : null
+    })
   }
 
   deleteSubject(id: Id): boolean {
@@ -273,12 +313,21 @@ export class SqliteRepository implements QuesitaRepository {
 
   // ----- Panieri ------------------------------------------------------------
 
-  listPanieri(subjectId: Id): Array<Paniere & { questionCount: number }> {
+  listPanieri(subjectId: Id): PaniereWithPath[] {
+    return this.all(`${PANIERE_WITH_PATH} WHERE p.subject_id = ? ORDER BY p.name COLLATE NOCASE`, subjectId).map(toPaniereWithPath)
+  }
+
+  listCoursePanieri(courseId: Id): PaniereWithPath[] {
     return this.all(
-      `SELECT p.*, (SELECT COUNT(*) FROM questions q WHERE q.paniere_id = p.id) AS question_count
-       FROM panieri p WHERE p.subject_id = ? ORDER BY p.name COLLATE NOCASE`,
-      subjectId
-    ).map((r) => ({ ...toPaniere(r), questionCount: num(r.question_count) }))
+      `${PANIERE_WITH_PATH} WHERE p.course_id = ? ORDER BY s.name IS NOT NULL, s.name COLLATE NOCASE, p.name COLLATE NOCASE`,
+      courseId
+    ).map(toPaniereWithPath)
+  }
+
+  listAllPanieri(): PaniereWithPath[] {
+    return this.all(
+      `${PANIERE_WITH_PATH} ORDER BY c.name IS NULL DESC, c.name COLLATE NOCASE, s.name COLLATE NOCASE, p.name COLLATE NOCASE`
+    ).map(toPaniereWithPath)
   }
 
   getPaniere(id: Id): Paniere | null {
@@ -290,8 +339,9 @@ export class SqliteRepository implements QuesitaRepository {
     const id = this.newId()
     const now = this.now()
     this.run(
-      'INSERT INTO panieri (id, subject_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO panieri (id, course_id, subject_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       id,
+      input.courseId,
       input.subjectId,
       input.name,
       input.description,
@@ -303,7 +353,8 @@ export class SqliteRepository implements QuesitaRepository {
 
   updatePaniere(id: Id, input: ValidPaniere): Paniere | null {
     const changed = this.run(
-      'UPDATE panieri SET subject_id = ?, name = ?, description = ?, updated_at = ? WHERE id = ?',
+      'UPDATE panieri SET course_id = ?, subject_id = ?, name = ?, description = ?, updated_at = ? WHERE id = ?',
+      input.courseId,
       input.subjectId,
       input.name,
       input.description,
@@ -341,7 +392,7 @@ export class SqliteRepository implements QuesitaRepository {
       params.push(filter.subjectId)
     }
     if (filter.courseId) {
-      where.push('s.course_id = ?')
+      where.push('p.course_id = ?')
       params.push(filter.courseId)
     }
     if (filter.kind) {
@@ -351,6 +402,10 @@ export class SqliteRepository implements QuesitaRepository {
     if (filter.verificationState) {
       where.push('q.verification_status = ?')
       params.push(filter.verificationState)
+    }
+    if (filter.withoutAnswer) {
+      where.push(`NOT ((q.kind = 'open' AND TRIM(q.original_answer_text) <> '')
+        OR (q.kind = 'multiple_choice' AND EXISTS (SELECT 1 FROM question_options o WHERE o.question_id = q.id AND o.is_original_correct = 1)))`)
     }
     if (filter.search) {
       const like = `%${escapeLike(filter.search)}%`
@@ -368,10 +423,10 @@ export class SqliteRepository implements QuesitaRepository {
                AS correct_count
       FROM questions q
       JOIN panieri p ON p.id = q.paniere_id
-      JOIN subjects s ON s.id = p.subject_id
-      JOIN courses c ON c.id = s.course_id
+      LEFT JOIN subjects s ON s.id = p.subject_id
+      LEFT JOIN courses c ON c.id = p.course_id
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY q.updated_at DESC
+      ORDER BY ${filter.withoutAnswer || filter.verificationState === 'review' ? 'q.created_at, q.id' : 'q.updated_at DESC'}
       LIMIT ?`
     return this.all(sql, ...params, filter.limit).map((r) => ({
       id: str(r.id),
@@ -500,6 +555,67 @@ export class SqliteRepository implements QuesitaRepository {
     return this.run('DELETE FROM questions WHERE id = ?', id) > 0
   }
 
+  // ----- Agenda -------------------------------------------------------------
+
+  listAgenda(from: string | null, to: string | null): AgendaEvent[] {
+    return this.all(
+      `SELECT * FROM agenda_events WHERE (? IS NULL OR event_date >= ?) AND (? IS NULL OR event_date <= ?)
+       ORDER BY event_date, start_time IS NOT NULL, start_time, title COLLATE NOCASE`,
+      from,
+      from,
+      to,
+      to
+    ).map(toAgendaEvent)
+  }
+
+  getAgendaEvent(id: Id): AgendaEvent | null {
+    const r = this.one('SELECT * FROM agenda_events WHERE id = ?', id)
+    return r ? toAgendaEvent(r) : null
+  }
+
+  createAgendaEvent(input: ValidAgendaEvent): AgendaEvent {
+    const id = this.newId()
+    const now = this.now()
+    this.run(
+      `INSERT INTO agenda_events (id, title, kind, event_date, start_time, end_time, location, notes, subject_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      input.title,
+      input.kind,
+      input.date,
+      input.startTime,
+      input.endTime,
+      input.location,
+      input.notes,
+      input.subjectId,
+      now,
+      now
+    )
+    return this.getAgendaEvent(id)!
+  }
+
+  updateAgendaEvent(id: Id, input: ValidAgendaEvent): AgendaEvent | null {
+    const changed = this.run(
+      `UPDATE agenda_events SET title = ?, kind = ?, event_date = ?, start_time = ?, end_time = ?, location = ?, notes = ?,
+       subject_id = ?, updated_at = ? WHERE id = ?`,
+      input.title,
+      input.kind,
+      input.date,
+      input.startTime,
+      input.endTime,
+      input.location,
+      input.notes,
+      input.subjectId,
+      this.now(),
+      id
+    )
+    return changed ? this.getAgendaEvent(id) : null
+  }
+
+  deleteAgendaEvent(id: Id): boolean {
+    return this.run('DELETE FROM agenda_events WHERE id = ?', id) > 0
+  }
+
   // ----- Dashboard ----------------------------------------------------------
 
   dashboard(today: string): DashboardSummary {
@@ -517,7 +633,7 @@ export class SqliteRepository implements QuesitaRepository {
                 (SELECT COUNT(*) FROM questions q WHERE q.paniere_id = p.id) AS question_count,
                 MAX(p.updated_at, COALESCE((SELECT MAX(q.updated_at) FROM questions q WHERE q.paniere_id = p.id), ''))
                   AS last_activity
-         FROM panieri p JOIN subjects s ON s.id = p.subject_id JOIN courses c ON c.id = s.course_id
+         FROM panieri p LEFT JOIN subjects s ON s.id = p.subject_id LEFT JOIN courses c ON c.id = p.course_id
          ORDER BY last_activity DESC LIMIT 6`
       ).map((r) => ({
         ...toPaniere(r),

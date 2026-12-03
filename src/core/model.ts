@@ -39,11 +39,49 @@ export interface Exam extends Tracked {
   notes: string
 }
 
-/** Paniere: raccolta di domande di una materia. */
+/**
+ * Paniere: raccolta di domande. Può stare in una materia, direttamente in un corso
+ * oppure da solo (senza corso né materia), per esercitarsi senza organizzare nulla.
+ */
 export interface Paniere extends Tracked {
-  subjectId: Id
+  courseId: Id | null
+  subjectId: Id | null
   name: string
   description: string
+}
+
+/** Paniere con conteggio delle domande e percorso leggibile ("" dove manca). */
+export interface PaniereWithPath extends Paniere {
+  questionCount: number
+  subjectName: string
+  courseName: string
+}
+
+/** Tipi di impegno dell'agenda personale. */
+export const AGENDA_KINDS = ['webinar', 'lezione', 'studio', 'scadenza', 'appuntamento', 'altro'] as const
+export type AgendaKind = (typeof AGENDA_KINDS)[number]
+export const AGENDA_KIND_LABEL: Record<AgendaKind, string> = {
+  webinar: 'Webinar',
+  lezione: 'Lezione',
+  studio: 'Studio',
+  scadenza: 'Scadenza',
+  appuntamento: 'Appuntamento',
+  altro: 'Altro'
+}
+
+/** Impegno dell'agenda personale (webinar, lezioni, scadenze…). */
+export interface AgendaEvent extends Tracked {
+  title: string
+  kind: AgendaKind
+  /** AAAA-MM-GG */
+  date: string
+  /** HH:MM, se indicato. */
+  startTime: string | null
+  endTime: string | null
+  /** Luogo o link. */
+  location: string
+  notes: string
+  subjectId: Id | null
 }
 
 export const QUESTION_KINDS = ['multiple_choice', 'open'] as const
@@ -168,11 +206,41 @@ export const examInput = z.object({
 export type ExamInput = z.input<typeof examInput>
 
 export const paniereInput = z.object({
-  subjectId: id,
+  subjectId: id.nullable().default(null),
+  courseId: id.nullable().default(null),
   name: requiredName,
   description: optionalText(2_000)
 })
 export type PaniereInput = z.input<typeof paniereInput>
+
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida (AAAA-MM-GG)')
+  .refine((s) => !Number.isNaN(Date.parse(s)), 'Data non valida')
+const time = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Ora non valida (HH:MM)')
+  .nullable()
+  .default(null)
+
+export const agendaEventInput = z
+  .object({
+    title: requiredName,
+    kind: z.enum(AGENDA_KINDS).default('altro'),
+    date: isoDate,
+    startTime: time,
+    endTime: time,
+    location: optionalText(1_000),
+    notes: optionalText(2_000),
+    subjectId: id.nullable().default(null)
+  })
+  .superRefine((e, ctx) => {
+    if (e.endTime && !e.startTime) ctx.addIssue({ code: 'custom', path: ['startTime'], message: 'Indica anche l’ora di inizio' })
+    if (e.endTime && e.startTime && e.endTime <= e.startTime) {
+      ctx.addIssue({ code: 'custom', path: ['endTime'], message: 'La fine deve essere dopo l’inizio' })
+    }
+  })
+export type AgendaEventInput = z.input<typeof agendaEventInput>
 
 export const optionInput = z.object({
   text: z
@@ -220,6 +288,8 @@ export const questionFilter = z.object({
   paniereId: id.optional(),
   kind: z.enum(QUESTION_KINDS).optional(),
   verificationState: z.enum(VERIFICATION_STATES).optional(),
+  /** true: solo domande senza risposta indicata. */
+  withoutAnswer: z.boolean().optional(),
   limit: z.number().int().min(1).max(1000).default(200)
 })
 export type QuestionFilter = z.input<typeof questionFilter>

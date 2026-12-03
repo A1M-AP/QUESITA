@@ -58,10 +58,16 @@ function sourceRefText(kind: 'csv' | 'pdf', c: ImportCandidate): string {
 // Avvio
 // ---------------------------------------------------------------------------
 
+const pathText = (...parts: string[]) => parts.filter(Boolean).join(' › ')
+
 export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }) {
   const nav = useNav()
   const toast = useToast()
   const courses = useLoad(() => call('listCourses'), [])
+  const allPanieri = useLoad(() => call('listAllPanieri'), [])
+  // Di base si crea un nuovo paniere: corso e materia sono facoltativi.
+  const [mode, setMode] = useState<'new' | 'existing'>(initialPaniere ? 'existing' : 'new')
+  const [newName, setNewName] = useState('')
   const [courseId, setCourseId] = useState('')
   const [subjectId, setSubjectId] = useState('')
   const [paniereId, setPaniereId] = useState(initialPaniere ?? '')
@@ -70,33 +76,45 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
   const [error, setError] = useState<string | null>(null)
   const drafts = useLoad(() => call('importListDrafts'), [])
   const recent = useLoad(() => call('importListRecent'), [])
-
-  // Preselezione dal paniere di partenza.
-  useEffect(() => {
-    if (!initialPaniere) return
-    void (async () => {
-      const p = await call('getPaniere', initialPaniere)
-      const s = await call('getSubject', p.subjectId)
-      setCourseId(s.courseId)
-      setSubjectId(s.id)
-      setPaniereId(p.id)
-    })().catch(() => {})
-  }, [initialPaniere])
-
   const subjects = useLoad(async () => (courseId ? call('listSubjects', courseId) : []), [courseId])
-  const panieri = useLoad(async () => (subjectId ? call('listPanieri', subjectId) : []), [subjectId])
 
-  const drop = useFileDrop((paths) => void choose(paths[0]), !!paniereId && !busy)
+  useEffect(() => {
+    if (mode === 'existing' && !paniereId && allPanieri.data?.length === 0) setMode('new')
+  }, [mode, paniereId, allPanieri.data])
+
+  const ready = mode === 'new' || !!paniereId
+  const drop = useFileDrop((paths) => void choose(paths[0]), ready && !busy)
+
   const choose = async (path?: string) => {
     setBusy(true)
     setError(null)
+    let created: string | null = null
     try {
-      const view = path ? await call('importFromPath', paniereId, path, archive) : await call('importChooseFile', paniereId, archive)
-      if (view) {
-        toast('File letto: controlla l’anteprima')
-        nav({ page: 'import-review', batchId: view.batch.id })
+      let target = paniereId
+      if (mode === 'new') {
+        // Il paniere nasce subito; se non ha un nome prende quello del file.
+        const p = await call('createPaniere', {
+          name: newName.trim() || 'Nuovo paniere',
+          subjectId: subjectId || null,
+          courseId: courseId || null,
+          description: ''
+        })
+        created = p.id
+        target = p.id
       }
+      const view = path ? await call('importFromPath', target, path, archive) : await call('importChooseFile', target, archive)
+      if (!view) {
+        if (created) await call('deletePaniere', created)
+        return
+      }
+      if (created && !newName.trim()) {
+        const name = view.batch.fileName.replace(/\.[^.]+$/, '').slice(0, 200) || 'Nuovo paniere'
+        await call('updatePaniere', created, { name, subjectId: subjectId || null, courseId: courseId || null, description: '' })
+      }
+      toast('File letto: controlla l’anteprima')
+      nav({ page: 'import-review', batchId: view.batch.id })
     } catch (e) {
+      if (created) await call('deletePaniere', created).catch(() => {})
       setError(errorMessage(e))
     } finally {
       setBusy(false)
@@ -110,7 +128,7 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
         icon="upload"
         tone="teal"
         help="importazione"
-        subtitle="Da file CSV o PDF. Vedrai un’anteprima da controllare e correggere prima di salvare."
+        subtitle="Da file CSV o PDF. Corso e materia sono facoltativi: puoi esercitarti anche su un paniere da solo."
       />
 
       <LoadState state={drafts}>
@@ -122,9 +140,7 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
                   <li key={d.batch.id}>
                     <button className="card card-button" onClick={() => nav({ page: 'import-review', batchId: d.batch.id })}>
                       <span className="card-title">{d.batch.fileName}</span>
-                      <span className="muted">
-                        {d.path.course} › {d.path.subject} › {d.path.paniere}
-                      </span>
+                      <span className="muted">{pathText(d.path.course, d.path.subject, d.path.paniere)}</span>
                       <span className="muted small">
                         {plural(d.count, 'domanda', 'domande')} · iniziata {formatDateTime(d.batch.createdAt)}
                       </span>
@@ -139,65 +155,76 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
 
       <Section title="Nuova importazione" icon="fileUp">
         <div className="editor">
-          <div className="toolbar filters">
-            <div>
-              <label htmlFor="imp-course">Corso</label>
-              <select
-                id="imp-course"
-                value={courseId}
-                onChange={(e) => {
-                  setCourseId(e.target.value)
-                  setSubjectId('')
-                  setPaniereId('')
-                }}
-              >
-                <option value="">Scegli…</option>
-                {courses.data?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="imp-subject">Materia</label>
-              <select
-                id="imp-subject"
-                value={subjectId}
-                disabled={!courseId}
-                onChange={(e) => {
-                  setSubjectId(e.target.value)
-                  setPaniereId('')
-                }}
-              >
-                <option value="">Scegli…</option>
-                {subjects.data?.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="imp-paniere">Paniere di destinazione</label>
-              <select id="imp-paniere" value={paniereId} disabled={!subjectId} onChange={(e) => setPaniereId(e.target.value)}>
-                <option value="">Scegli…</option>
-                {panieri.data?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="segmented" role="tablist" aria-label="Destinazione delle domande">
+            <button role="tab" aria-selected={mode === 'new'} className={mode === 'new' ? 'active' : ''} onClick={() => setMode('new')}>
+              <Icon name="fileNew" /> Nuovo paniere
+            </button>
+            <button
+              role="tab"
+              aria-selected={mode === 'existing'}
+              className={mode === 'existing' ? 'active' : ''}
+              disabled={allPanieri.data?.length === 0}
+              onClick={() => setMode('existing')}
+            >
+              <Icon name="layers" /> Paniere esistente
+            </button>
           </div>
-          {courses.data?.length === 0 && (
-            <p className="hint">
-              Prima crea un corso, una materia e un paniere dalla sezione{' '}
-              <button className="link" onClick={() => nav({ page: 'courses' })}>
-                Corsi
-              </button>
-              .
-            </p>
+          {mode === 'new' ? (
+            <div className="toolbar filters">
+              <div className="grow">
+                <label htmlFor="imp-name">Nome del paniere</label>
+                <input
+                  id="imp-name"
+                  value={newName}
+                  maxLength={200}
+                  placeholder="Facoltativo: se lo lasci vuoto prende il nome del file"
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="imp-course">Corso (facoltativo)</label>
+                <select
+                  id="imp-course"
+                  value={courseId}
+                  onChange={(e) => {
+                    setCourseId(e.target.value)
+                    setSubjectId('')
+                  }}
+                >
+                  <option value="">Nessuno</option>
+                  {courses.data?.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="imp-subject">Materia (facoltativa)</label>
+                <select id="imp-subject" value={subjectId} disabled={!courseId} onChange={(e) => setSubjectId(e.target.value)}>
+                  <option value="">Nessuna</option>
+                  {subjects.data?.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="toolbar filters">
+              <div className="grow">
+                <label htmlFor="imp-paniere">Paniere di destinazione</label>
+                <select id="imp-paniere" value={paniereId} onChange={(e) => setPaniereId(e.target.value)}>
+                  <option value="">Scegli…</option>
+                  {allPanieri.data?.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {pathText(p.courseName, p.subjectName, p.name)} ({p.questionCount})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           )}
           <label className="checkbox">
             <input type="checkbox" checked={archive} onChange={(e) => setArchive(e.target.checked)} />
@@ -220,16 +247,17 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
               {error}
             </p>
           )}
-          <div className={`dropzone${drop.over ? ' drop-over' : ''}${!paniereId ? ' dropzone-off' : ''}`} {...drop.props}>
+          <div className={`dropzone${drop.over ? ' drop-over' : ''}${!ready ? ' dropzone-off' : ''}`} {...drop.props}>
             <Icon name="fileUp" size={28} />
             <p>
-              {!paniereId
+              {!ready
                 ? 'Scegli prima il paniere di destinazione, poi trascina qui il file.'
                 : drop.over
                   ? 'Rilascia il file per leggerlo'
                   : 'Trascina qui un file PDF o CSV, oppure'}
             </p>
-            <button className="btn btn-primary" disabled={!paniereId || busy} onClick={() => void choose()}><Icon name="fileUp" />
+            <button className="btn btn-primary" disabled={!ready || busy} onClick={() => void choose()}>
+              <Icon name="fileUp" />
               {busy ? 'Lettura del file…' : 'Scegli il file…'}
             </button>
           </div>
@@ -252,9 +280,7 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
                   {list.map((r) => (
                     <tr key={r.batch.id}>
                       <td>{r.batch.fileName}</td>
-                      <td className="muted">
-                        {r.path.subject} › {r.path.paniere}
-                      </td>
+                      <td className="muted">{pathText(r.path.subject, r.path.paniere)}</td>
                       <td className="muted nowrap">{r.batch.committedAt ? formatDateTime(r.batch.committedAt) : '—'}</td>
                     </tr>
                   ))}

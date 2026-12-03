@@ -1,0 +1,95 @@
+/**
+ * Test end-to-end: apre la vera app (build di produzione) su una cartella dati temporanea
+ * e controlla le pagine principali. Avvio: npm run e2e (prima esegue la build).
+ * Non tocca mai i dati reali: QUESITA_DATA_DIR punta a una cartella creata apposta.
+ */
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { _electron } from 'playwright-core'
+
+const require = createRequire(import.meta.url)
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const dataDir = mkdtempSync(join(tmpdir(), 'quesita-e2e-'))
+let app
+let w
+
+before(async () => {
+  app = await _electron.launch({
+    executablePath: require('electron'),
+    args: [root, '--no-sandbox', '--password-store=basic'],
+    env: { ...process.env, QUESITA_DATA_DIR: dataDir }
+  })
+  w = await app.firstWindow()
+  await w.setViewportSize({ width: 1280, height: 800 })
+  await w.waitForSelector('.nav-item')
+})
+
+after(async () => {
+  await app?.close()
+  rmSync(dataDir, { recursive: true, force: true })
+})
+
+const errors = []
+const nav = (label) => w.locator('.sidebar .nav-item', { hasText: label }).first().click()
+
+test('si apre sulla dashboard senza errori', async () => {
+  w.on('pageerror', (e) => errors.push(e.message))
+  await w.getByText('Benvenuto in QUESITA').waitFor()
+})
+
+test('il menu si riduce e si riapre (pulsante e Ctrl+B)', async () => {
+  await w.getByRole('button', { name: 'Riduci il menu' }).click()
+  await w.locator('.layout-collapsed').waitFor()
+  await w.keyboard.press('Control+b')
+  await w.locator('.layout:not(.layout-collapsed)').waitFor()
+})
+
+test('crea un paniere libero, senza corso né materia', async () => {
+  await nav('Panieri')
+  await w.getByRole('button', { name: 'Crea un paniere vuoto' }).click()
+  await w.locator('dialog[open] input').first().fill('Paniere di prova')
+  await w.locator('dialog[open]').getByRole('button', { name: 'Crea paniere' }).click()
+  await w.getByRole('heading', { name: 'Paniere di prova' }).waitFor()
+  await w.getByText('Paniere libero').waitFor()
+})
+
+test('il logo riporta alla dashboard', async () => {
+  await w.getByRole('button', { name: 'QUESITA: vai alla dashboard' }).click()
+  await w.locator('.hero-v2, .hero').first().waitFor()
+})
+
+test('aggiunge un webinar nel calendario e lo mostra nella dashboard', async () => {
+  await nav('Calendario')
+  await w.getByRole('heading', { name: 'Calendario' }).waitFor()
+  await w.getByRole('button', { name: 'Nuovo impegno' }).first().click()
+  const dlg = w.locator('dialog[open]')
+  await dlg.getByLabel('Titolo').fill('Webinar di prova')
+  await dlg.getByRole('button', { name: 'Salva' }).click()
+  await w.locator('.day-event', { hasText: 'Webinar di prova' }).waitFor()
+  await nav('Dashboard')
+  await w.locator('.agenda-mini', { hasText: 'Webinar di prova' }).waitFor()
+})
+
+test('la revisione si apre anche senza domande', async () => {
+  await nav('Revisione')
+  await w.getByText('Nessuna domanda da rivedere').waitFor()
+})
+
+test('la pagina del corso mostra materie e panieri', async () => {
+  await nav('Corsi e materie')
+  await w.getByRole('button', { name: /Nuovo corso/ }).first().click()
+  await w.locator('dialog[open] input').first().fill('Corso di prova')
+  await w.locator('dialog[open]').getByRole('button', { name: /Salva|Crea/ }).click()
+  await w.getByRole('heading', { name: 'Corso di prova' }).waitFor()
+  await w.getByRole('heading', { name: 'Materie' }).waitFor()
+  await w.getByRole('heading', { name: 'Panieri' }).waitFor()
+})
+
+test('nessun errore nella pagina', () => {
+  assert.deepEqual(errors, [])
+})

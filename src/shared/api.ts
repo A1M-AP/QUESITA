@@ -15,7 +15,7 @@ import type { ManualReviewInput, QueueSummary } from '../core/verification/types
 import type { AiSettingsService } from '../core/ai/settingsService'
 import type { AppliedOperation, BackupCheck } from '../db/restore'
 import type { SEARCH_PROVIDER_INFO, SearchProviderId, SearchResult, SearchSettings } from '../core/search/service'
-import type { NewQuizInput, QuestionFilter, QuizAnswerInput, QuizProgress, QuizSession, QuizSource, QuizView, StudyItem } from '../core/quiz/types'
+import type { NewQuizInput, QuestionFilter, QuizAnswerInput, QuizProgress, QuizSession, QuizSource, QuizView, StudyDay, StudyItem } from '../core/quiz/types'
 import type { AiMode, ProviderKind } from '../core/settings'
 import type { Lesson, LessonInput } from '../core/lessons/service'
 
@@ -157,6 +157,14 @@ export interface AppMethods {
   lessonShowFile(fileId: string): void
   lessonDeleteFile(fileId: string): Lesson
 
+  /** Piano di studio per ogni esame in programma: domande da fare al giorno per arrivare pronti. */
+  studyPlan(): StudyPlanItem[]
+  /** Risposte date per giorno (data locale), per calendario e statistiche. */
+  studyDays(fromDay: string): StudyDay[]
+  /** Apre le impostazioni Voce di Windows (per aggiungere la voce italiana). */
+  openSpeechSettings(): Promise<void>
+  /** Abbina un file delle soluzioni alle domande senza risposta di un paniere. null se annullato. */
+  paniereApplySolutions(paniereId: string): Promise<{ missing: number; answered: number; unmatched: number; solutions: number } | null>
   /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
 }
@@ -189,4 +197,20 @@ export interface ExamWithPath extends Exam {
   subjectName: string
   courseId: string
   courseName: string
+}
+
+export interface StudyPlanItem {
+  examId: string
+  examName: string
+  date: string
+  subjectId: string
+  subjectName: string
+  paniereIds: string[]
+  daysLeft: number
+  /** Domande con risposta nei panieri della materia. */
+  eligible: number
+  /** Giuste l'ultima volta. */
+  mastered: number
+  remaining: number
+  perDay: number
 }

@@ -2,8 +2,9 @@ import { call, errorMessage } from '../api'
 import { Icon, IconBadge, type IconName, type Tone } from '../components/icons'
 import { EmptyState, LoadState, PageHeader, Section, formatDate, plural, useLoad, useToast } from '../components/ui'
 import { useNav, type Route } from '../nav'
-import { countdownText, daysFromToday, isoDay, subjectColor } from './exams'
-import { ProgressBar } from './panieri'
+import { agendaItems, countdownText, daysFromToday, isoDay, KIND_STYLE, Place, subjectColor, timeText, type AgendaItem } from './exams'
+import { AGENDA_KIND_LABEL } from '../../../core/model'
+import { ProgressBar, paniereWhere } from './panieri'
 
 function greeting(d = new Date()): string {
   const h = d.getHours()
@@ -114,7 +115,7 @@ function SubjectsOverview() {
 
 function PanieriOverview() {
   const nav = useNav()
-  const data = useLoad(async () => ({ subjects: await call('dashboardSubjects'), progress: await call('quizProgress') }), [])
+  const data = useLoad(async () => ({ panieri: await call('listAllPanieri'), progress: await call('quizProgress') }), [])
   return (
     <Section
       title="Panieri"
@@ -126,22 +127,22 @@ function PanieriOverview() {
       }
     >
       <LoadState state={data}>
-        {({ subjects, progress }) => {
+        {({ panieri, progress }) => {
           const byId = new Map(progress.byPaniere.map((b) => [b.paniereId, b]))
-          const all = subjects.flatMap((s) => s.panieri.map((p) => ({ ...p, subjectName: s.name })))
-          if (all.length === 0) return <p className="muted">Nessun paniere ancora. Creane uno dalla sezione Panieri.</p>
+          if (panieri.length === 0) return <p className="muted">Nessun paniere ancora. Importa un file di domande per crearne uno.</p>
           return (
             <ul className="paniere-grid">
-              {all.slice(0, 8).map((p) => {
+              {panieri.slice(0, 8).map((p) => {
                 const pr = byId.get(p.id)
+                const where = paniereWhere(p)
                 return (
                   <li key={p.id} className="card paniere-card">
-                    <button className="paniere-card-head" onClick={() => nav({ page: 'paniere', id: p.id })} title={`${p.name} · ${p.subjectName}`}>
+                    <button className="paniere-card-head" onClick={() => nav({ page: 'paniere', id: p.id })} title={where ? `${p.name} · ${where}` : p.name}>
                       <IconBadge name="layers" tone="violet" />
                       <span className="min0">
                         <span className="card-title clamp-2">{p.name}</span>
                         <span className="cell-sub truncate">
-                          {p.subjectName} · {plural(p.questionCount, 'domanda', 'domande')}
+                          {p.subjectName || p.courseName || 'Paniere libero'} · {plural(p.questionCount, 'domanda', 'domande')}
                         </span>
                       </span>
                     </button>
@@ -149,10 +150,10 @@ function PanieriOverview() {
                   </li>
                 )
               })}
-              {all.length > 8 && (
+              {panieri.length > 8 && (
                 <li>
                   <button className="card card-button more-card" onClick={() => nav({ page: 'panieri' })}>
-                    Altri {all.length - 8} panieri <Icon name="next" size={14} />
+                    Altri {panieri.length - 8} panieri <Icon name="next" size={14} />
                   </button>
                 </li>
               )}
@@ -185,8 +186,8 @@ function ProgressRing({ eligible, seen, correct }: { eligible: number; seen: num
   )
 }
 
-/** Prossimi 7 giorni con gli esami: un colpo d'occhio sulla settimana. */
-function WeekStrip({ exams }: { exams: Array<{ id: string; date: string | null; subjectId: string; name: string }> }) {
+/** Prossimi 7 giorni con esami e impegni: un colpo d'occhio sulla settimana. */
+function WeekStrip({ items }: { items: AgendaItem[] }) {
   const nav = useNav()
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date()
@@ -198,14 +199,14 @@ function WeekStrip({ exams }: { exams: Array<{ id: string; date: string | null; 
     <div className="week-strip">
       {days.map((d, i) => {
         const iso = isoDay(d)
-        const list = exams.filter((e) => e.date === iso)
+        const list = items.filter((e) => e.date === iso)
         return (
-          <button key={iso} className={`week-day${i === 0 ? ' today' : ''}${list.length ? ' has' : ''}`} onClick={() => nav({ page: 'calendar', date: iso })} title={list.map((e) => e.name).join(', ') || undefined}>
+          <button key={iso} className={`week-day${i === 0 ? ' today' : ''}${list.length ? ' has' : ''}`} onClick={() => nav({ page: 'calendar', date: iso })} title={list.map((e) => e.title).join(', ') || undefined}>
             <span className="week-wd">{d.toLocaleDateString('it-IT', { weekday: 'short' }).replace('.', '')}</span>
             <span className="week-num">{d.getDate()}</span>
             <span className="ios-day-dots">
               {list.slice(0, 3).map((e) => (
-                <span key={e.id} className="ios-dot" style={{ background: subjectColor(e.subjectId) }} />
+                <span key={e.id} className="ios-dot" style={{ background: e.color }} />
               ))}
             </span>
           </button>
@@ -219,7 +220,7 @@ function StudyHub() {
   const nav = useNav()
   const toast = useToast()
   const counts = useLoad(() => call('quizSourceCounts', []), [])
-  const start = async (source: 'wrong' | 'marked' | 'unseen') => {
+  const start = async (source: 'due' | 'wrong' | 'marked' | 'unseen') => {
     try {
       const v = await call('quizCreate', { kind: 'review', source, count: 20 })
       nav({ page: 'quiz-session', id: v.session.id })
@@ -237,6 +238,18 @@ function StudyHub() {
       <LoadState state={counts}>
         {(c) => (
           <div className="action-tiles">
+            <button
+              className="action-tile action-tile-hero"
+              disabled={c.due === 0}
+              onClick={() => void start('due')}
+              title="Ripetizione spaziata: le sbagliate e quelle giuste che è ora di ripassare"
+            >
+              <IconBadge name="zap" tone="accent" />
+              <span className="action-tile-text">
+                <strong>Ripasso di oggi</strong>
+                <span>{c.due === 0 ? 'Niente da ripassare' : plural(c.due, 'domanda', 'domande')}</span>
+              </span>
+            </button>
             <button className="action-tile tone-warn" disabled={c.wrong === 0} onClick={() => void start('wrong')}>
               <IconBadge name="repeat" tone="warn" />
               <span className="action-tile-text">
@@ -272,13 +285,6 @@ function StudyHub() {
                 <span>Con tempo e punteggio</span>
               </span>
             </button>
-            <button className="action-tile" onClick={() => nav({ page: 'import' })}>
-              <IconBadge name="upload" tone="muted" />
-              <span className="action-tile-text">
-                <strong>Importa</strong>
-                <span>PDF o CSV</span>
-              </span>
-            </button>
           </div>
         )}
       </LoadState>
@@ -286,28 +292,32 @@ function StudyHub() {
   )
 }
 
-function ExamsWidget() {
+function AgendaWidget() {
   const nav = useNav()
-  const exams = useLoad(() => call('examsAll'), [])
+  const data = useLoad(async () => ({ exams: await call('examsAll'), events: await call('listAgenda', isoDay(new Date())) }), [])
   return (
-    <section className="bento-card" aria-label="Esami">
+    <section className="bento-card" aria-label="Agenda">
       <div className="bento-head">
         <h2>
-          <Icon name="exam" /> Esami
+          <Icon name="calendar" /> Agenda
         </h2>
-        <button className="btn btn-small btn-ghost" onClick={() => nav({ page: 'calendar' })}>
-          Calendario <Icon name="next" size={14} />
-        </button>
+        <span className="bento-head-actions">
+          <button className="btn btn-small btn-ghost" onClick={() => nav({ page: 'calendar' })}>
+            Calendario <Icon name="next" size={14} />
+          </button>
+        </span>
       </div>
-      <LoadState state={exams}>
-        {(list) => {
+      <LoadState state={data}>
+        {({ exams, events }) => {
           const today = isoDay(new Date())
-          const upcoming = list.filter((e) => e.date && e.date >= today).sort((a, b) => a.date!.localeCompare(b.date!))
-          const next = upcoming[0]
+          const upcomingExams = exams.filter((e) => e.date && e.date >= today).sort((a, b) => a.date!.localeCompare(b.date!))
+          const next = upcomingExams[0]
           const d = next ? daysFromToday(next.date!) : null
+          const items = agendaItems(exams, events).filter((it) => it.date >= today)
+          const soon = items.filter((it) => daysFromToday(it.date) <= 7 && !(it.type === 'exam' && it.id === next?.id)).slice(0, 4)
           return (
             <>
-              {next && d !== null ? (
+              {next && d !== null && (
                 <button className="countdown-card" style={{ ['--subject' as string]: subjectColor(next.subjectId) }} onClick={() => nav({ page: 'calendar', date: next.date! })}>
                   <span className="countdown-num">{d}</span>
                   <span className="countdown-unit">{d === 1 ? 'giorno' : 'giorni'}</span>
@@ -320,34 +330,217 @@ function ExamsWidget() {
                     </span>
                   </span>
                 </button>
-              ) : (
-                <div className="empty-inline">
-                  <p className="muted small">Nessun esame in programma.</p>
-                  <button className="btn btn-small" onClick={() => nav({ page: 'exams' })}>
-                    <Icon name="plus" size={15} />
-                    Aggiungi un esame
-                  </button>
-                </div>
               )}
-              <WeekStrip exams={list} />
-              {upcoming.length > 1 && (
-                <ul className="upcoming-mini">
-                  {upcoming.slice(1, 4).map((e) => (
-                    <li key={e.id}>
-                      <button className="upcoming-mini-btn" onClick={() => nav({ page: 'calendar', date: e.date! })}>
-                        <span className="ios-dot" style={{ background: subjectColor(e.subjectId) }} />
-                        <span className="min0 truncate">{e.name}</span>
-                        <span className="muted small nowrap">{countdownText(daysFromToday(e.date!))}</span>
+              <WeekStrip items={items} />
+              {soon.length > 0 ? (
+                <ul className="agenda-mini">
+                  {soon.map((it) => (
+                    <li key={it.id}>
+                      <button className="agenda-mini-btn" style={{ ['--kind' as string]: it.color }} onClick={() => nav({ page: 'calendar', date: it.date })}>
+                        <span className="agenda-mini-when">
+                          <strong>{countdownText(daysFromToday(it.date))}</strong>
+                          <span>{it.type === 'event' ? timeText(it.event) : 'Esame'}</span>
+                        </span>
+                        <span className="min0 agenda-mini-what">
+                          <span className="truncate" title={it.title}>
+                            {it.title}
+                          </span>
+                          <span className="muted small truncate">
+                            {it.type === 'event' ? AGENDA_KIND_LABEL[it.event.kind] : it.exam.subjectName}
+                          </span>
+                        </span>
+                        {it.type === 'event' && <Icon name={KIND_STYLE[it.event.kind].icon} size={15} />}
                       </button>
+                      {it.type === 'event' && it.event.location && daysFromToday(it.date) === 0 && <Place text={it.event.location} />}
                     </li>
                   ))}
                 </ul>
+              ) : (
+                !next && <p className="muted small">Niente in programma questa settimana.</p>
               )}
+              <div className="agenda-add">
+                <button className="btn btn-small" onClick={() => nav({ page: 'calendar' })}>
+                  <Icon name="calendarAdd" size={15} />
+                  Aggiungi un impegno
+                </button>
+              </div>
             </>
           )
         }}
       </LoadState>
     </section>
+  )
+}
+
+/** Piano di studio: per ogni esame in arrivo, quante domande fare al giorno per arrivarci pronti. */
+function StudyPlanWidget() {
+  const nav = useNav()
+  const toast = useToast()
+  const plan = useLoad(() => call('studyPlan'), [])
+  const start = async (paniereIds: string[], count: number) => {
+    try {
+      const v = await call('quizCreate', { kind: 'practice', paniereIds, count: Math.max(5, Math.min(100, count)) })
+      nav({ page: 'quiz-session', id: v.session.id })
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    }
+  }
+  return (
+    <LoadState state={plan}>
+      {(list) =>
+        list.length === 0 ? null : (
+          <section className="bento-card" aria-label="Piano di studio">
+            <div className="bento-head">
+              <h2>
+                <Icon name="route" /> Piano di studio
+              </h2>
+            </div>
+            <ul className="plan-list">
+              {list.slice(0, 3).map((p) => (
+                <li key={p.examId} className="plan-item">
+                  <div className="plan-top">
+                    <span className="min0">
+                      <strong className="truncate" title={p.examName}>
+                        {p.subjectName}
+                      </strong>
+                      <span className="muted small truncate">
+                        {p.examName} · {countdownText(p.daysLeft).toLowerCase()}
+                      </span>
+                    </span>
+                    {p.eligible > 0 && p.remaining > 0 && (
+                      <button className="btn btn-small btn-primary" onClick={() => void start(p.paniereIds, p.perDay)}>
+                        <Icon name="play" size={14} />
+                        {p.perDay} oggi
+                      </button>
+                    )}
+                  </div>
+                  {p.eligible === 0 ? (
+                    <p className="muted small">Nessuna domanda con risposta nei panieri di questa materia.</p>
+                  ) : (
+                    <>
+                      <div className="pbar-track" role="img" aria-label={`${p.mastered} domande giuste su ${p.eligible}`}>
+                        <div className="pbar-ok" style={{ width: `${(p.mastered / p.eligible) * 100}%` }} />
+                      </div>
+                      <p className="muted small">
+                        {p.remaining === 0
+                          ? 'Tutte giuste l’ultima volta: continua con il ripasso.'
+                          : `${p.mastered} giuste su ${p.eligible}: ${plural(p.perDay, 'domanda', 'domande')} al giorno per finire in tempo.`}
+                      </p>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+    </LoadState>
+  )
+}
+
+/** Ultimi 14 giorni: risposte giuste e sbagliate per giorno, serie di giorni di studio e panieri più deboli. */
+function ActivityWidget() {
+  const nav = useNav()
+  const data = useLoad(async () => {
+    const from = new Date()
+    from.setDate(from.getDate() - 60)
+    return { days: await call('studyDays', isoDay(from)), progress: await call('quizProgress') }
+  }, [])
+  return (
+    <LoadState state={data}>
+      {({ days, progress }) => {
+        if (progress.answeredTotal === 0) return null
+        const byDay = new Map(days.map((d) => [d.day, d]))
+        const last = Array.from({ length: 14 }, (_, i) => {
+          const d = new Date()
+          d.setHours(0, 0, 0, 0)
+          d.setDate(d.getDate() - 13 + i)
+          const iso = isoDay(d)
+          return { iso, d, c: byDay.get(iso)?.correct ?? 0, w: byDay.get(iso)?.wrong ?? 0 }
+        })
+        const max = Math.max(1, ...last.map((x) => x.c + x.w))
+        // Serie: giorni consecutivi di studio fino a oggi (o fino a ieri, se oggi non hai ancora studiato).
+        let streak = 0
+        const cursor = new Date()
+        cursor.setHours(0, 0, 0, 0)
+        if (!byDay.has(isoDay(cursor))) cursor.setDate(cursor.getDate() - 1)
+        while (byDay.has(isoDay(cursor))) {
+          streak++
+          cursor.setDate(cursor.getDate() - 1)
+        }
+        const week = last.slice(7).reduce((n, x) => n + x.c + x.w, 0)
+        const weekOk = last.slice(7).reduce((n, x) => n + x.c, 0)
+        const weak = progress.byPaniere
+          .filter((b) => b.lastCorrect + b.lastWrong >= 5)
+          .map((b) => ({ ...b, rate: b.lastCorrect / (b.lastCorrect + b.lastWrong) }))
+          .sort((a, b) => a.rate - b.rate)
+          .slice(0, 3)
+        return (
+          <section className="bento-card" aria-label="Attività">
+            <div className="bento-head">
+              <h2>
+                <Icon name="chart" /> Attività
+              </h2>
+            </div>
+            <div className="activity-kpis">
+              <div>
+                <strong>{streak}</strong>
+                <span>{streak === 1 ? 'giorno di fila' : 'giorni di fila'}</span>
+              </div>
+              <div>
+                <strong>{week}</strong>
+                <span>risposte in 7 giorni</span>
+              </div>
+              <div>
+                <strong>{week ? `${Math.round((weekOk / week) * 100)}%` : '—'}</strong>
+                <span>giuste in 7 giorni</span>
+              </div>
+            </div>
+            <div className="bars" role="img" aria-label="Risposte giuste e sbagliate negli ultimi 14 giorni">
+              {last.map((x) => (
+                <div key={x.iso} className="bar-col" title={`${x.d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })}: ${x.c} giuste, ${x.w} sbagliate`}>
+                  <div className="bar-stack" style={{ height: `${((x.c + x.w) / max) * 100}%` }}>
+                    {x.w > 0 && <span className="bar-wrong" style={{ flexGrow: x.w }} />}
+                    {x.c > 0 && <span className="bar-ok" style={{ flexGrow: x.c }} />}
+                  </div>
+                  <span className="bar-label">{x.d.getDate()}</span>
+                </div>
+              ))}
+            </div>
+            <p className="bars-legend small">
+              <span className="lg lg-ok" /> Giuste <span className="lg lg-wrong" /> Sbagliate
+            </p>
+            <table className="sr-only">
+              <caption>Risposte per giorno</caption>
+              <tbody>
+                {last.map((x) => (
+                  <tr key={x.iso}>
+                    <th scope="row">{x.iso}</th>
+                    <td>{x.c} giuste</td>
+                    <td>{x.w} sbagliate</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {weak.length > 0 && (
+              <div className="weak-list">
+                <p className="eyebrow">Da rinforzare</p>
+                <ul>
+                  {weak.map((b) => (
+                    <li key={b.paniereId}>
+                      <button className="link truncate" onClick={() => nav({ page: 'paniere', id: b.paniereId })} title={b.paniereName}>
+                        {b.paniereName}
+                      </button>
+                      <span className="muted small nowrap">{Math.round(b.rate * 100)}% giuste</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )
+      }}
+    </LoadState>
   )
 }
 
@@ -362,21 +555,25 @@ export function DashboardPage() {
     <div className="dashboard">
       <LoadState state={summary}>
         {(s) =>
-          s.counts.courses === 0 ? (
+          s.counts.courses === 0 && s.counts.panieri === 0 ? (
             <>
               <PageHeader title="Dashboard" subtitle="Preparati. Esercitati. Supera." icon="dashboard" help="primi-passi" />
               <section className="hero" aria-label="Benvenuto">
                 <div>
                   <h2>Benvenuto in QUESITA</h2>
                   <p>
-                    Organizza i panieri, importa le domande, controlla le risposte ed esercitati con quiz e simulazioni. Tutti i dati
+                    Importa un file di domande ed esercitati subito con quiz e simulazioni: corsi e materie sono facoltativi. Tutti i dati
                     restano su questo computer.
                   </p>
                 </div>
                 <div className="actions">
-                  <button className="btn btn-primary" onClick={() => nav({ page: 'courses' })}>
-                    <Icon name="plus" />
-                    Crea il primo corso
+                  <button className="btn btn-primary" onClick={() => nav({ page: 'import' })}>
+                    <Icon name="upload" />
+                    Importa un file di domande
+                  </button>
+                  <button className="btn" onClick={() => nav({ page: 'courses' })}>
+                    <Icon name="course" />
+                    Organizza per corsi
                   </button>
                   <button className="btn" onClick={() => nav({ page: 'guide' })}>
                     <Icon name="help" />
@@ -387,7 +584,7 @@ export function DashboardPage() {
               <EmptyState
                 icon="rocket"
                 title="Inizia in tre passi"
-                text="1. Crea un corso e una materia. 2. Aggiungi un paniere e le domande, a mano o da file. 3. Esercitati con i quiz."
+                text="1. Importa un PDF o CSV di domande (diventa un paniere). 2. Controlla l’anteprima e salva. 3. Esercitati con i quiz."
               />
             </>
           ) : (
@@ -456,15 +653,17 @@ export function DashboardPage() {
 
               <div className="bento">
                 <StudyHub />
-                <ExamsWidget />
+                <AgendaWidget />
+                <StudyPlanWidget />
+                <ActivityWidget />
               </div>
 
               <LoadState state={study}>
                 {(q) => {
                   const steps = [
-                    { done: s.counts.courses > 0, title: 'Crea un corso', text: 'Con una materia e un paniere.', route: { page: 'courses' as const } },
-                    { done: s.counts.questions > 0, title: 'Aggiungi domande', text: 'A mano o importandole da CSV o PDF.', route: { page: 'import' as const } },
-                    { done: q.sessions > 0, title: 'Fai il primo quiz', text: 'Anche solo 5 domande.', route: { page: 'quiz' as const } }
+                    { done: s.counts.questions > 0, title: 'Aggiungi domande', text: 'Importandole da CSV o PDF, o a mano.', route: { page: 'import' as const } },
+                    { done: q.sessions > 0, title: 'Fai il primo quiz', text: 'Anche solo 5 domande.', route: { page: 'quiz' as const } },
+                    { done: s.counts.exams > 0, title: 'Segna il tuo esame', text: 'Avrai conto alla rovescia e piano di studio.', route: { page: 'exams' as const } }
                   ]
                   if (steps.every((x) => x.done)) return null
                   return (

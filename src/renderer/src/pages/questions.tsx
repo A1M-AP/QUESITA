@@ -1,6 +1,7 @@
 /**
  * Domande: elenco con ricerca e filtri, editor e dettaglio.
  */
+import { loadPaniereContext, paniereCrumbs } from './panieri'
 import { useEffect, useState, type FormEvent } from 'react'
 import { optionLetter, type Question, type QuestionKind, type QuestionListItem } from '../../../core/model'
 import { call, errorMessage, fieldErrors } from '../api'
@@ -61,11 +62,9 @@ export function QuestionTable({ items, showPath }: { items: QuestionListItem[]; 
               <StateTag state={q.verificationState} />
             </td>
             {showPath && (
-              <td title={`${q.courseName} › ${q.subjectName} › ${q.paniereName}`}>
+              <td title={[q.courseName, q.subjectName, q.paniereName].filter(Boolean).join(' › ')}>
                 {q.paniereName}
-                <span className="cell-sub">
-                  {q.courseName} › {q.subjectName}
-                </span>
+                <span className="cell-sub">{[q.courseName, q.subjectName].filter(Boolean).join(' › ') || 'Paniere libero'}</span>
               </td>
             )}
             <td className="muted nowrap">{formatDateTime(q.updatedAt)}</td>
@@ -96,7 +95,10 @@ export function QuestionsPage() {
 
   const courses = useLoad(() => call('listCourses'), [])
   const subjects = useLoad(async () => (courseId ? call('listSubjects', courseId) : []), [courseId])
-  const panieri = useLoad(async () => (subjectId ? call('listPanieri', subjectId) : []), [subjectId])
+  const allPanieri = useLoad(() => call('listAllPanieri'), [])
+  const panieri = {
+    data: allPanieri.data?.filter((p) => (!courseId || p.courseId === courseId) && (!subjectId || p.subjectId === subjectId))
+  }
   const limit = 500
   const questions = useLoad(
     () =>
@@ -166,7 +168,7 @@ export function QuestionsPage() {
         </div>
         <div>
           <label htmlFor="q-paniere">Paniere</label>
-          <select id="q-paniere" value={paniereId} disabled={!subjectId} onChange={(e) => setPaniereId(e.target.value)}>
+          <select id="q-paniere" value={paniereId} onChange={(e) => setPaniereId(e.target.value)}>
             <option value="">Tutti</option>
             {panieri.data?.map((p) => (
               <option key={p.id} value={p.id}>
@@ -239,9 +241,7 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
   const ctx = useLoad(async () => {
     const question = id ? await call('getQuestion', id) : null
     const paniere = await call('getPaniere', question?.paniereId ?? paniereId!)
-    const subject = await call('getSubject', paniere.subjectId)
-    const course = await call('getCourse', subject.courseId)
-    return { question, paniere, subject, course }
+    return { question, paniere, ...(await loadPaniereContext(paniere)) }
   }, [id, paniereId])
 
   const [kind, setKind] = useState<QuestionKind>('multiple_choice')
@@ -318,11 +318,7 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
       {({ paniere, subject, course, question }) => (
         <>
           <PageHeader
-            crumbs={[
-              { label: course.name, onClick: () => nav({ page: 'course', id: course.id }) },
-              { label: subject.name, onClick: () => nav({ page: 'subject', id: subject.id }) },
-              { label: paniere.name, onClick: () => nav({ page: 'paniere', id: paniere.id }) }
-            ]}
+            crumbs={paniereCrumbs(nav, { course, subject, paniere })}
             title={question ? 'Modifica domanda' : 'Nuova domanda'}
             icon={question ? 'edit' : 'plus'}
             actions={
@@ -472,9 +468,7 @@ export function QuestionDetailPage({ id }: { id: string }) {
   const ctx = useLoad(async () => {
     const question = await call('getQuestion', id)
     const paniere = await call('getPaniere', question.paniereId)
-    const subject = await call('getSubject', paniere.subjectId)
-    const course = await call('getCourse', subject.courseId)
-    return { question, paniere, subject, course }
+    return { question, paniere, ...(await loadPaniereContext(paniere)) }
   }, [id])
 
   return (
@@ -484,11 +478,7 @@ export function QuestionDetailPage({ id }: { id: string }) {
         return (
           <>
             <PageHeader
-              crumbs={[
-                { label: course.name, onClick: () => nav({ page: 'course', id: course.id }) },
-                { label: subject.name, onClick: () => nav({ page: 'subject', id: subject.id }) },
-                { label: paniere.name, onClick: () => nav({ page: 'paniere', id: paniere.id }) }
-              ]}
+              crumbs={paniereCrumbs(nav, { course, subject, paniere })}
               title="Domanda"
               icon={q.kind === 'multiple_choice' ? 'quiz' : 'note'}
               subtitle={`${KIND_LABEL[q.kind]} · ${q.origin === 'manual' ? 'inserita manualmente' : `importata da ${q.origin.toUpperCase()}`} · modificata ${formatDateTime(q.updatedAt)}`}

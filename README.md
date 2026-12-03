@@ -5,12 +5,23 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: versione 0.11.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale. Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.12.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore. Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
 - Corsi, materie, esami (appelli con data) e panieri: creazione, modifica ed eliminazione con conferma
   che mostra cosa verrà eliminato insieme all'elemento.
+- **Panieri liberi**: un paniere può stare in una materia, direttamente in un corso o da solo. Si può importare un
+  file e fare subito i quiz senza creare corsi o materie; il collegamento si aggiunge o cambia quando si vuole.
+  La pagina di un corso mostra le sue materie e tutti i suoi panieri.
+- **Agenda personale** nel Calendario: oltre agli esami, webinar, lezioni, sessioni di studio, scadenze e
+  appuntamenti con orario e luogo o link (un link https si apre nel browser). Gli impegni dei prossimi giorni
+  compaiono nella dashboard; i giorni in cui hai studiato sono segnati nel calendario.
+- **Promemoria**: notifiche di Windows prima degli esami (giorni a scelta) e per gli impegni del giorno, mentre
+  QUESITA è aperta. Ogni avviso compare una sola volta.
+- **Revisione** (menu Contenuti › Revisione): una domanda alla volta, anche da tastiera. "Da rivedere" per confermare
+  o correggere le domande segnalate dalla verifica; "Senza risposta" per completarle a mano, con la proposta
+  dell'AI se presente, o abbinando al paniere un **file delle soluzioni** (PDF o testo, abbinato per testo).
 - **Lezioni** in ogni materia: titolo, appunti e **file di qualsiasi tipo** (PDF, slide, audio, video, immagini,
   documenti…, fino a 1 GB ciascuno). I file vengono copiati nella cartella dati (`lezioni\`) e si aprono con il
   programma predefinito di Windows; i file eseguibili o script non vengono mai aperti, solo mostrati nella cartella.
@@ -228,8 +239,15 @@ inserita): la correzione non si basa mai su un esito dell'AI. Funziona completam
 - **Simulazione personalizzata**: tempo massimo in minuti (allo scadere la sessione si chiude e le risposte
   oltre il tempo non vengono accettate) e punteggio facoltativo con punti per risposta giusta, sbagliata (anche
   negativi, es. -0,25) e non data.
+- **Ripasso di oggi (ripetizione spaziata)**: tornano le domande sbagliate e quelle giuste il cui intervallo è
+  scaduto; l'intervallo cresce con le risposte giuste consecutive (1, 3, 7, 14, 30, 60 giorni). Calcolato dalle
+  risposte realmente registrate.
 - **Ripasso**: pulsanti rapidi per le domande sbagliate l'ultima volta, le **preferite**, quelle segnalate "da
   rivedere" dalla verifica e quelle mai affrontate.
+- **Piano di studio** in dashboard: per ogni esame in programma, domande giuste su quelle della materia e quante
+  farne al giorno per finire in tempo, con un pulsante per iniziare.
+- **Attività** in dashboard: risposte giuste e sbagliate degli ultimi 14 giorni, giorni di studio consecutivi e
+  panieri da rinforzare.
 - **Parole chiave**: quiz e lettura possono limitarsi alle domande che contengono tutte le parole indicate.
 - **Preferite**: pulsante "Segna" durante il quiz e segnalibro nella lettura.
 - **Lettura** (menu Studio › Lettura): tutte le domande con la risposta esatta della fonte evidenziata, filtrabili
@@ -272,18 +290,21 @@ Comandi utili:
 | `npm test` | Esegue i test (dominio, migrazioni, persistenza, copie di sicurezza, confini tra i livelli) |
 | `npm run typecheck` | Controllo dei tipi TypeScript |
 | `npm run build` | Compila l'app in `out/` |
-| `npm run dist:win` | Crea l'exe portable e la versione zip in `release/` (da eseguire su Windows) |
+| `npm run e2e` | Compila e apre la vera app su una cartella dati temporanea per i test end-to-end (Playwright) |
+| `npm run dist:win` | Crea installatore, exe portable e versione zip in `release/` (da eseguire su Windows) |
 
 ## Versione portable per Windows
 
-`npm run dist:win` produce due versioni, entrambe senza installazione e senza diritti di amministratore:
+`npm run dist:win` produce tre versioni, nessuna richiede diritti di amministratore:
 
-- `release\QUESITA-0.11.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.12.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
+  Start, si avvia in fretta e si disinstalla da Impostazioni di Windows › App. La disinstallazione non cancella i dati.
+- `release\QUESITA-0.12.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.11.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.12.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
-Le due versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un
+Tutte le versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un
 avviso perché l'exe non è firmato digitalmente: scegli "Ulteriori informazioni" e poi "Esegui comunque".
 
 ### Dove sono salvati i dati

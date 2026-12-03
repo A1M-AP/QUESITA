@@ -189,11 +189,19 @@ export function SourceSearchPanel({ questionId, onAdd }: { questionId: string; o
       )}
       {result && (
         <>
-          {result.errors.map((e) => (
-            <p key={e} className="muted small">
-              {e}
-            </p>
-          ))}
+          {result.errors.length > 0 && (
+            <div className="banner banner-warn small" role="status">
+              <Icon name="warn" size={15} />
+              <span className="min0">
+                {result.errors.length === 1 ? 'Un servizio di ricerca non ha risposto' : `${result.errors.length} servizi di ricerca non hanno risposto`}:{' '}
+                {result.errors.join('; ')}
+              </span>
+              <button type="button" className="btn btn-small" disabled={busy} onClick={() => void search()}>
+                <Icon name="retry" size={14} />
+                Riprova
+              </button>
+            </div>
+          )}
           {result.results.length === 0 ? (
             <p className="muted small">Nessun risultato.</p>
           ) : (

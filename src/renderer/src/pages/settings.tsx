@@ -126,6 +126,40 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
         </LoadState>
       </Section>
 
+      <Section title="Promemoria" icon="bell">
+        <LoadState state={settings}>
+          {(st) => (
+            <div className="settings-block">
+              <label className="checkbox">
+                <input type="checkbox" checked={st.examReminders} onChange={(e) => void update({ examReminders: e.target.checked })} />
+                Mostra una notifica di Windows per gli esami in arrivo e per gli impegni del giorno
+              </label>
+              <div className="chip-row" role="group" aria-label="Giorni prima dell’esame">
+                <span className="muted small">Avvisami</span>
+                {[14, 7, 3, 1, 0].map((d) => {
+                  const on = st.reminderDays.includes(d)
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`chip${on ? ' chip-on' : ''}`}
+                      aria-pressed={on}
+                      disabled={!st.examReminders || (!on && st.reminderDays.length >= 6)}
+                      onClick={() =>
+                        void update({ reminderDays: on ? st.reminderDays.filter((x) => x !== d) : [...st.reminderDays, d].sort((a, b) => b - a) })
+                      }
+                    >
+                      {d === 0 ? 'il giorno stesso' : d === 1 ? '1 giorno prima' : `${d} giorni prima`}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="muted small">Le notifiche compaiono mentre QUESITA è aperta (anche ridotta a icona). Ogni avviso viene mostrato una sola volta.</p>
+            </div>
+          )}
+        </LoadState>
+      </Section>
+
       <Section title="Dati locali" icon="disk">
         <LoadState state={info}>
           {(i) => (

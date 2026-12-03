@@ -15,10 +15,11 @@ export const QUIZ_KIND_LABEL: Record<QuizKind, string> = {
 }
 
 /** Da quali domande pescare. */
-export const QUIZ_SOURCES = ['all', 'wrong', 'unseen', 'marked', 'review'] as const
+export const QUIZ_SOURCES = ['all', 'due', 'wrong', 'unseen', 'marked', 'review'] as const
 export type QuizSource = (typeof QUIZ_SOURCES)[number]
 export const QUIZ_SOURCE_LABEL: Record<QuizSource, string> = {
   all: 'Tutte le domande con risposta',
+  due: 'Da ripassare oggi (ripetizione spaziata)',
   wrong: 'Sbagliate l’ultima volta',
   review: 'Segnalate “da rivedere” dalla verifica',
   unseen: 'Mai affrontate',
@@ -151,4 +152,17 @@ export interface QuizProgress {
     lastCorrect: number
     lastWrong: number
   }>
+}
+
+/**
+ * Ripetizione spaziata: dopo una risposta giusta la domanda torna dopo un intervallo che cresce
+ * con le risposte giuste consecutive; dopo una sbagliata torna subito.
+ */
+export const SPACED_INTERVAL_DAYS = [1, 3, 7, 14, 30, 60] as const
+
+/** Risposte date in un giorno (data locale AAAA-MM-GG). */
+export interface StudyDay {
+  day: string
+  correct: number
+  wrong: number
 }

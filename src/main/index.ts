@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, Notification, shell } from 'electron'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { DRAG_ICON_DATA_URL } from './dragIcon'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +13,8 @@ import { resolveDataPaths } from './paths'
 import { SqliteImportStore } from '../db/importStore'
 import { createImportService } from '../core/import/service'
 import { readImportFile, readSolutionsFile } from './importFiles'
+import { answersForExisting } from '../core/import/solutions'
+import { AGENDA_KIND_LABEL } from '../core/model'
 import { copyFile, mkdir, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createLogger } from './log'
@@ -285,6 +287,56 @@ function registerIpc(result: OpenResult): void {
   ai.guardBulk()
   runner.kick()
 
+  /** Avvisi di Windows: esami vicini (nei giorni scelti) e impegni di oggi, ognuno una sola volta. */
+  const sendReminders = () => {
+    try {
+      const st = settings.get()
+      if (!st.examReminders || !Notification.isSupported()) return
+      const today = localDay(new Date())
+      const sent = new Set(st.remindersSent)
+      const fresh: string[] = []
+      const notify = (key: string, title: string, body: string) => {
+        if (sent.has(key)) return
+        fresh.push(key)
+        const n = new Notification({ title, body, silent: false })
+        n.on('click', () => {
+          mainWindow?.show()
+          mainWindow?.focus()
+        })
+        n.show()
+      }
+      for (const c of service.listCourses()) {
+        for (const s of service.listSubjects(c.id)) {
+          for (const e of service.listExams(s.id)) {
+            if (!e.date || e.date < today) continue
+            const days = Math.round((Date.parse(e.date) - Date.parse(today)) / 86_400_000)
+            if (!st.reminderDays.includes(days)) continue
+            notify(
+              `exam:${e.id}:${e.date}:${days}`,
+              days === 0 ? `Oggi: ${e.name}` : `${e.name} tra ${days} ${days === 1 ? 'giorno' : 'giorni'}`,
+              `${s.name} · ${new Date(`${e.date}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}`
+            )
+          }
+        }
+      }
+      for (const ev of service.listAgenda(today, today)) {
+        notify(
+          `event:${ev.id}:${ev.date}:${ev.startTime ?? ''}`,
+          `Oggi: ${ev.title}`,
+          `${AGENDA_KIND_LABEL[ev.kind]}${ev.startTime ? ` alle ${ev.startTime}` : ''}${ev.location ? ` · ${ev.location}` : ''}`
+        )
+      }
+      if (fresh.length) {
+        settings.update({ remindersSent: [...st.remindersSent, ...fresh].slice(-300) })
+        log.info(`Promemoria mostrati: ${fresh.length}`)
+      }
+    } catch (e) {
+      log.error('Promemoria non riusciti', e)
+    }
+  }
+  setTimeout(sendReminders, 8_000)
+  setInterval(sendReminders, 30 * 60_000)
+
   const appMethods: AppMethods = {
     appInfo: () => ({
       version: app.getVersion(),
@@ -417,7 +469,8 @@ function registerIpc(result: OpenResult): void {
       const q = typeof questionId === 'string' ? repository.getQuestion(questionId) : null
       if (!q) throw new UserFacingError('Domanda non trovata', 'not_found')
       const r = await search.search(q.text)
-      log.info(`Ricerca fonti eseguita (${r.results.length} risultati${r.errors.length ? `, ${r.errors.length} servizi in errore` : ''})`)
+      log.info(`Ricerca fonti eseguita (${r.results.length} risultati)`)
+      if (r.errors.length) log.warn(`Ricerca fonti: ${r.errors.length} servizi non hanno risposto`)
       return r
     },
     aiUpdateOptions: (patch) => {
@@ -444,6 +497,83 @@ function registerIpc(result: OpenResult): void {
           service.listExams(s.id).map((e) => ({ ...e, subjectName: s.name, courseId: c.id, courseName: c.name }))
         )
       ),
+    studyPlan: () => {
+      const today = localDay(new Date())
+      const progress = quiz.progress()
+      const byPaniere = new Map(progress.byPaniere.map((b) => [b.paniereId, b]))
+      const exams = service.listCourses().flatMap((c) =>
+        service.listSubjects(c.id).flatMap((s) => service.listExams(s.id).map((e) => ({ e, s })))
+      )
+      return exams
+        .filter(({ e }) => e.date && e.date >= today)
+        .sort((a, b) => (a.e.date! < b.e.date! ? -1 : 1))
+        .map(({ e, s }) => {
+          const panieri = service.listPanieri(s.id)
+          let eligible = 0
+          let mastered = 0
+          for (const p of panieri) {
+            const b = byPaniere.get(p.id)
+            if (!b) continue
+            eligible += b.eligible
+            mastered += b.lastCorrect
+          }
+          const daysLeft = Math.max(0, Math.round((Date.parse(e.date!) - Date.parse(today)) / 86_400_000))
+          const remaining = Math.max(0, eligible - mastered)
+          return {
+            examId: e.id,
+            examName: e.name,
+            date: e.date!,
+            subjectId: s.id,
+            subjectName: s.name,
+            paniereIds: panieri.map((p) => p.id),
+            daysLeft,
+            eligible,
+            mastered,
+            remaining,
+            perDay: remaining === 0 ? 0 : Math.ceil(remaining / Math.max(1, daysLeft))
+          }
+        })
+    },
+    studyDays: (fromDay) => quiz.studyDays(fromDay),
+    openSpeechSettings: async () => {
+      if (process.platform === 'win32') await shell.openExternal('ms-settings:speech')
+    },
+    paniereApplySolutions: async (paniereId) => {
+      if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
+      service.getPaniere(paniereId)
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Scegli il file delle soluzioni',
+        properties: ['openFile'],
+        filters: [{ name: 'Soluzioni (PDF o testo)', extensions: ['pdf', 'txt'] }]
+      })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const file = await readSolutionsFile(choice.filePaths[0])
+      const missing = service
+        .listQuestions({ paniereId, withoutAnswer: true, limit: 1000 })
+        .map((q) => repository.getQuestion(q.id))
+        .filter((q): q is NonNullable<typeof q> => q !== null)
+      const { answers, stats } = answersForExisting(
+        missing.map((q) => ({ id: q.id, kind: q.kind, text: q.text, options: q.options, notes: q.notes })),
+        file.candidates
+      )
+      const byId = new Map(missing.map((q) => [q.id, q]))
+      transaction(db, () => {
+        for (const a of answers) {
+          const q = byId.get(a.id)!
+          repository.updateQuestion(q.id, {
+            paniereId: q.paniereId,
+            kind: q.kind,
+            text: q.text,
+            originalAnswerText: q.kind === 'open' ? a.answerText : '',
+            notes: a.notes,
+            options: q.options.map((o, i) => ({ text: o.text, isOriginalCorrect: a.correctPositions.includes(i) }))
+          })
+        }
+      })
+      enqueue(answers.map((a) => a.id), 'soluzioni')
+      log.info(`Soluzioni applicate a un paniere: ${answers.length} risposte su ${missing.length} domande senza risposta`)
+      return { missing: missing.length, answered: answers.length, unmatched: missing.length - answers.length, solutions: stats.solutions }
+    },
     dashboardSubjects: () => {
       const today = new Date().toISOString().slice(0, 10)
       return service.listCourses().flatMap((c) =>
@@ -648,6 +778,9 @@ app.on('second-instance', () => {
     mainWindow.focus()
   }
 })
+
+// Necessario su Windows perché le notifiche (promemoria) compaiano anche senza installatore.
+if (process.platform === 'win32') app.setAppUserModelId('it.quesita.desktop')
 
 app.whenReady().then(() => {
   log.info(`Avvio QUESITA ${app.getVersion()} (cartella dati: modalità ${paths.mode})`)

@@ -19,6 +19,7 @@ import {
   type QuizSession,
   type QuizSource,
   type QuizView,
+  type StudyDay,
   type StudyItem
 } from './types'
 import { z } from 'zod'
@@ -72,6 +73,8 @@ export interface QuizStore {
   deleteAll(): number
   questionStates(ids: Id[]): Map<Id, VerificationState>
   progress(): QuizProgress
+  /** Risposte date per giorno (data locale), dal giorno indicato in poi. */
+  studyDays(fromDay: string): StudyDay[]
 }
 
 export interface QuizOptions {
@@ -245,6 +248,8 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
     deleteHistory: () => store.deleteAll(),
 
     progress: () => store.progress(),
+    studyDays: (fromDay: unknown) =>
+      store.studyDays(typeof fromDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fromDay) ? fromDay : '0000-01-01'),
 
     /** Conteggi per avviare velocemente un ripasso, con gli stessi filtri del quiz. */
     sourceCounts(paniereIds: unknown = [], keyword: unknown = ''): Record<QuizSource, number> {
@@ -252,7 +257,7 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
       const kw = typeof keyword === 'string' ? keyword.slice(0, 200) : ''
       const kinds: QuestionKind[] = ['multiple_choice', 'open']
       const n = (source: QuizSource) => store.eligibleQuestionIds({ paniereIds: ids, kinds, source, keyword: kw }).length
-      return { all: n('all'), wrong: n('wrong'), unseen: n('unseen'), marked: n('marked'), review: n('review') }
+      return { all: n('all'), due: n('due'), wrong: n('wrong'), unseen: n('unseen'), marked: n('marked'), review: n('review') }
     },
 
     /** Modalità lettura: domande con la risposta esatta della fonte, senza creare una sessione. */

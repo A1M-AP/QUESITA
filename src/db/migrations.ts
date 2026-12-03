@@ -10,6 +10,11 @@ export interface Migration {
   version: number
   name: string
   sql: string
+  /**
+   * La migrazione ricostruisce una tabella referenziata da altre: i vincoli esterni vanno sospesi
+   * (fuori dalla transazione) e ricontrollati subito dopo, come indica la documentazione di SQLite.
+   */
+  rebuildsTables?: boolean
 }
 
 export const MIGRATIONS: Migration[] = [
@@ -278,6 +283,46 @@ export const MIGRATIONS: Migration[] = [
         question_id TEXT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
         reset_at TEXT NOT NULL
       );
+    `
+  }
+,
+  {
+    version: 7,
+    name: 'panieri anche senza materia o con il solo corso; agenda personale (webinar e impegni)',
+    rebuildsTables: true,
+    sql: `
+      CREATE TABLE panieri_new (
+        id TEXT PRIMARY KEY,
+        -- Entrambi facoltativi: un paniere può stare in una materia, direttamente in un corso o da solo.
+        course_id TEXT REFERENCES courses(id) ON DELETE CASCADE,
+        subject_id TEXT REFERENCES subjects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO panieri_new (id, course_id, subject_id, name, description, created_at, updated_at)
+        SELECT p.id, s.course_id, p.subject_id, p.name, p.description, p.created_at, p.updated_at
+        FROM panieri p LEFT JOIN subjects s ON s.id = p.subject_id;
+      DROP TABLE panieri;
+      ALTER TABLE panieri_new RENAME TO panieri;
+      CREATE INDEX idx_panieri_subject ON panieri(subject_id);
+      CREATE INDEX idx_panieri_course ON panieri(course_id);
+
+      CREATE TABLE agenda_events (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('webinar', 'lezione', 'studio', 'scadenza', 'appuntamento', 'altro')),
+        event_date TEXT NOT NULL,
+        start_time TEXT,
+        end_time TEXT,
+        location TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        subject_id TEXT REFERENCES subjects(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_agenda_events_date ON agenda_events(event_date, start_time);
     `
   }
 ]

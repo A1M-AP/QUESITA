@@ -3,18 +3,21 @@
  * una futura versione SaaS potrà fornire un altro adattatore senza toccare il dominio.
  */
 import type {
+  AgendaEvent,
   Course,
   DashboardSummary,
   DeleteImpact,
   Exam,
   Id,
   Paniere,
+  PaniereWithPath,
   Question,
   QuestionListItem,
   Subject
 } from './model'
 import type { z } from 'zod'
 import type {
+  agendaEventInput,
   courseInput,
   examInput,
   paniereInput,
@@ -27,6 +30,7 @@ export type ValidCourse = z.output<typeof courseInput>
 export type ValidSubject = z.output<typeof subjectInput>
 export type ValidExam = z.output<typeof examInput>
 export type ValidPaniere = z.output<typeof paniereInput>
+export type ValidAgendaEvent = z.output<typeof agendaEventInput>
 export type ValidQuestionFilter = z.output<typeof questionFilter>
 
 /** Provenienza di una domanda importata da file. */
@@ -60,7 +64,9 @@ export interface QuesitaRepository {
   updateExam(id: Id, input: ValidExam): Exam | null
   deleteExam(id: Id): boolean
 
-  listPanieri(subjectId: Id): Array<Paniere & { questionCount: number }>
+  listPanieri(subjectId: Id): PaniereWithPath[]
+  listCoursePanieri(courseId: Id): PaniereWithPath[]
+  listAllPanieri(): PaniereWithPath[]
   getPaniere(id: Id): Paniere | null
   createPaniere(input: ValidPaniere): Paniere
   updatePaniere(id: Id, input: ValidPaniere): Paniere | null
@@ -74,6 +80,12 @@ export interface QuesitaRepository {
   insertQuestion(input: ValidQuestionInput, provenance: QuestionProvenance): Id
   updateQuestion(id: Id, input: ValidQuestionInput): Question | null
   deleteQuestion(id: Id): boolean
+
+  listAgenda(from: string | null, to: string | null): AgendaEvent[]
+  getAgendaEvent(id: Id): AgendaEvent | null
+  createAgendaEvent(input: ValidAgendaEvent): AgendaEvent
+  updateAgendaEvent(id: Id, input: ValidAgendaEvent): AgendaEvent | null
+  deleteAgendaEvent(id: Id): boolean
 
   dashboard(today: string): DashboardSummary
 }

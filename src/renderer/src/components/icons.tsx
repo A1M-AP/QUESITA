@@ -96,12 +96,32 @@ import {
   WifiOff,
   X,
   Zap,
-  type LucideIcon
+  type LucideIcon,
+  Video,
+  MapPin,
+  Link as LinkIcon,
+  Bell,
+  ChartColumn,
+  ListTodo,
+  WandSparkles,
+  Volume2,
+  CheckCheck,
+  FilePlus2
 } from 'lucide-react'
 
 export const ICONS = {
   archive: Archive,
   exam: CalendarCheck,
+  webinar: Video,
+  place: MapPin,
+  link: LinkIcon,
+  bell: Bell,
+  chart: ChartColumn,
+  todo: ListTodo,
+  wand: WandSparkles,
+  volume: Volume2,
+  checkAll: CheckCheck,
+  fileNew: FilePlus2,
   countdown: CalendarClock,
   calendarAdd: CalendarPlus,
   prev: ChevronLeft,

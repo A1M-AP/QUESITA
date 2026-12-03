@@ -94,7 +94,7 @@ describe('quiz', () => {
     }
     s.quiz.finish(v.session.id)
     const counts = s.quiz.sourceCounts()
-    expect(counts).toEqual({ all: 3, wrong: 1, review: 0, unseen: 1, marked: 0 })
+    expect(counts).toEqual({ all: 3, due: 1, wrong: 1, review: 0, unseen: 1, marked: 0 })
     const r = s.quiz.createSession({ kind: 'review', source: 'wrong' })
     expect(r.items.map((i) => i.questionId)).toEqual([b.id])
     const p = s.quiz.progress()

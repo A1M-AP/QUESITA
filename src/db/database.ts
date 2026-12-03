@@ -55,14 +55,22 @@ export function applyMigrations(db: Db, migrations: Migration[] = MIGRATIONS): n
   let version = getSchemaVersion(db)
   for (const m of migrations) {
     if (m.version <= version) continue
-    transaction(db, () => {
-      db.exec(m.sql)
-      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
-        m.version,
-        m.name,
-        new Date().toISOString()
-      )
-    })
+    if (m.rebuildsTables) db.exec('PRAGMA foreign_keys = OFF')
+    try {
+      transaction(db, () => {
+        db.exec(m.sql)
+        if (m.rebuildsTables && db.prepare('PRAGMA foreign_key_check').all().length > 0) {
+          throw new Error('Controllo di integrità fallito durante la migrazione')
+        }
+        db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+          m.version,
+          m.name,
+          new Date().toISOString()
+        )
+      })
+    } finally {
+      if (m.rebuildsTables) db.exec('PRAGMA foreign_keys = ON')
+    }
     version = m.version
   }
   return version

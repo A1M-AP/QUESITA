@@ -1,6 +1,6 @@
 import type { Id, QuestionKind } from '../core/model'
 import type { QuizItemRecord, QuizSessionRecord, QuizStore } from '../core/quiz/service'
-import type { QuizOutcome, QuizProgress, QuizScoring, QuizSession, QuizSource } from '../core/quiz/types'
+import { SPACED_INTERVAL_DAYS, type QuizOutcome, type QuizProgress, type QuizScoring, type QuizSession, type QuizSource, type StudyDay } from '../core/quiz/types'
 import type { VerificationState } from '../core/verification/types'
 import { transaction, type Db } from './database'
 
@@ -20,6 +20,15 @@ const HAS_ANSWER = `((q.kind = 'open' AND TRIM(q.original_answer_text) <> '')
 const LAST_OUTCOME = `(SELECT i.outcome FROM quiz_items i WHERE i.question_id = q.id AND i.outcome IN ('correct', 'wrong')
   AND i.answered_at > COALESCE((SELECT r.reset_at FROM question_progress_resets r WHERE r.question_id = q.id), '')
   ORDER BY i.answered_at DESC LIMIT 1)`
+/** Dopo l'eventuale azzeramento. */
+const AFTER_RESET = `i.answered_at > COALESCE((SELECT r.reset_at FROM question_progress_resets r WHERE r.question_id = q.id), '')`
+/** Risposte giuste consecutive più recenti (dopo l'ultima sbagliata). */
+const STREAK = `(SELECT COUNT(*) FROM quiz_items i WHERE i.question_id = q.id AND i.outcome = 'correct' AND ${AFTER_RESET}
+  AND i.answered_at > COALESCE((SELECT MAX(j.answered_at) FROM quiz_items j WHERE j.question_id = q.id AND j.outcome = 'wrong'), ''))`
+const LAST_ANSWERED = `(SELECT MAX(i.answered_at) FROM quiz_items i WHERE i.question_id = q.id AND i.outcome IN ('correct', 'wrong') AND ${AFTER_RESET})`
+/** Da ripassare oggi: sbagliata l'ultima volta, oppure giusta ma con l'intervallo di ripasso scaduto. */
+const DUE = `(${LAST_OUTCOME} = 'wrong' OR (${LAST_OUTCOME} = 'correct' AND julianday('now') - julianday(${LAST_ANSWERED}) >=
+  CASE ${STREAK} ${SPACED_INTERVAL_DAYS.map((d, i) => `WHEN ${i + 1} THEN ${d}`).join(' ')} ELSE ${SPACED_INTERVAL_DAYS[SPACED_INTERVAL_DAYS.length - 1]} END - 0.02))`
 const MARKED = `EXISTS (SELECT 1 FROM question_marks m WHERE m.question_id = q.id)`
 
 /** Filtro su parole chiave: ogni parola deve comparire nel testo (senza distinguere maiuscole). */
@@ -59,6 +68,7 @@ export class SqliteQuizStore implements QuizStore {
       where.push(`q.paniere_id IN (${f.paniereIds.map(() => '?').join(', ')})`)
       params.push(...f.paniereIds)
     }
+    if (f.source === 'due') where.push(DUE)
     if (f.source === 'wrong') where.push(`${LAST_OUTCOME} = 'wrong'`)
     if (f.source === 'unseen') where.push(`${LAST_OUTCOME} IS NULL`)
     if (f.source === 'review') where.push(`q.verification_status = 'review'`)
@@ -240,13 +250,13 @@ export class SqliteQuizStore implements QuizStore {
          SUM(CASE WHEN e.lo = 'wrong' THEN 1 ELSE 0 END) lw,
          SUM(CASE WHEN e.vs = 'review' THEN 1 ELSE 0 END) rv,
          SUM(e.mk) mk
-       FROM e JOIN panieri p ON p.id = e.paniere_id JOIN subjects s ON s.id = p.subject_id
-       GROUP BY p.id ORDER BY s.name, p.name`
+       FROM e JOIN panieri p ON p.id = e.paniere_id LEFT JOIN subjects s ON s.id = p.subject_id
+       GROUP BY p.id ORDER BY s.name IS NULL, s.name, p.name`
     )
     const byPaniere = rows.map((r) => ({
       paniereId: String(r.pid),
       paniereName: String(r.pname),
-      subjectName: String(r.sname),
+      subjectName: r.sname == null ? '' : String(r.sname),
       eligible: Number(r.eligible),
       seen: Number(r.seen),
       lastCorrect: Number(r.lc),
@@ -267,5 +277,16 @@ export class SqliteQuizStore implements QuizStore {
       answeredTotal: Number(totals.a),
       byPaniere
     }
+  }
+
+  studyDays(fromDay: string): StudyDay[] {
+    return this.all(
+      `SELECT date(answered_at, 'localtime') AS d,
+              SUM(CASE WHEN outcome = 'correct' THEN 1 ELSE 0 END) AS c,
+              SUM(CASE WHEN outcome = 'wrong' THEN 1 ELSE 0 END) AS w
+       FROM quiz_items WHERE outcome IN ('correct', 'wrong') AND answered_at IS NOT NULL
+       GROUP BY d HAVING d >= ? ORDER BY d`,
+      fromDay
+    ).map((r) => ({ day: String(r.d), correct: Number(r.c), wrong: Number(r.w) }))
   }
 }

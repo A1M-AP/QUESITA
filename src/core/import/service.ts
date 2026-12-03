@@ -116,8 +116,8 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
   }
   const view = (batch: ImportBatch, draft: ImportDraft | null) => {
     const paniere = repo.getPaniere(batch.paniereId)
-    const subject = paniere ? repo.getSubject(paniere.subjectId) : null
-    const course = subject ? repo.getCourse(subject.courseId) : null
+    const subject = paniere?.subjectId ? repo.getSubject(paniere.subjectId) : null
+    const course = paniere?.courseId ? repo.getCourse(paniere.courseId) : null
     return {
       batch,
       draft,

@@ -25,6 +25,7 @@ export function createLogger(dir: string) {
   return {
     file,
     info: (m: string) => write('INFO', m),
+    warn: (m: string) => write('WARN', m),
     error: (m: string, e?: unknown) =>
       write('ERROR', `${m}${e instanceof Error ? `: ${e.name}: ${e.message}` : ''}`)
   }

@@ -212,3 +212,57 @@ export function describeSolutions(fileName: string, s: SolutionsStats): string {
   parts.push('Le risposte del file non sono verificate: restano da controllare.')
   return parts.join(' ')
 }
+
+/** Domanda già salvata senza risposta, nella forma minima che serve per abbinarla alle soluzioni. */
+export interface UnansweredQuestion {
+  id: string
+  kind: 'multiple_choice' | 'open'
+  text: string
+  options: Array<{ text: string }>
+  notes: string
+}
+
+export interface ExistingAnswer {
+  id: string
+  /** Lettere delle opzioni giuste (scelta multipla) o testo della risposta (aperta). */
+  correctPositions: number[]
+  answerText: string
+  notes: string
+}
+
+/**
+ * Abbina un file delle soluzioni a domande già salvate senza risposta (solo per testo).
+ * Restituisce le risposte da applicare; le domande con opzioni non coincidenti restano senza.
+ */
+export function answersForExisting(
+  questions: UnansweredQuestion[],
+  solutions: ImportCandidate[]
+): { answers: ExistingAnswer[]; stats: SolutionsStats } {
+  const asCandidates: ImportCandidate[] = questions.map((q) => ({
+    key: q.id,
+    include: true,
+    kind: q.kind,
+    text: q.text,
+    options: q.options.map((o) => ({ text: o.text, isOriginalCorrect: false })),
+    originalAnswerText: '',
+    notes: q.notes,
+    answerSource: 'none',
+    source: {},
+    confidence: 1,
+    issues: [],
+    duplicate: null,
+    edited: false
+  }))
+  const merged = mergeSolutions(asCandidates, solutions)
+  const answers: ExistingAnswer[] = []
+  for (const c of merged.candidates) {
+    if (c.answerSource !== 'solutions_file') continue
+    answers.push({
+      id: c.key,
+      correctPositions: c.options.flatMap((o, i) => (o.isOriginalCorrect ? [i] : [])),
+      answerText: c.kind === 'open' ? c.originalAnswerText : '',
+      notes: c.notes
+    })
+  }
+  return { answers, stats: merged.stats }
+}

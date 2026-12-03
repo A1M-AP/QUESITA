@@ -131,10 +131,16 @@ export const appSettings = z.object({
   /** Servizi gratuiti di ricerca fonti: tutti disattivati finché l'utente non li attiva. */
   search: searchSettings.default(searchSettings.parse({})),
   /** Ricerche fatte oggi (giorno locale AAAA-MM-GG), per il limite giornaliero. */
+  /** Notifiche di Windows per esami vicini e impegni del giorno. */
+  examReminders: z.boolean().default(true),
+  /** Giorni prima dell'esame in cui avvisare. */
+  reminderDays: z.array(z.number().int().min(0).max(60)).max(6).default([7, 3, 1, 0]),
+  /** Avvisi già mostrati (per non ripeterli). */
+  remindersSent: z.array(z.string().max(120)).max(300).default([]),
   searchUsage: z.object({ day: z.string().max(10), count: z.number().int().min(0) }).default({ day: '', count: 0 })
 })
 export type AppSettings = z.output<typeof appSettings>
 export const DEFAULT_SETTINGS: AppSettings = appSettings.parse({})
 
 /** Chiavi che la schermata Impostazioni generica non può modificare (hanno metodi dedicati e controlli). */
-export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage'] as const
+export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage', 'remindersSent'] as const

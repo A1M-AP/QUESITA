@@ -2,7 +2,7 @@
  * Pagine di organizzazione: corsi, materie (con esami e panieri) e panieri.
  */
 import { useState } from 'react'
-import type { Course, DeleteImpact, Exam, Paniere, Subject } from '../../../core/model'
+import type { Course, DeleteImpact, Exam, Subject } from '../../../core/model'
 import { call } from '../api'
 import { ExamModal, NameDescriptionModal, impactText } from '../components/forms'
 import {
@@ -20,6 +20,7 @@ import { useNav } from '../nav'
 import { QuestionTable } from './questions'
 import { Icon, IconBadge } from '../components/icons'
 import { LessonsSection } from './lessons'
+import { loadPaniereContext, PaniereGrid, PaniereModal, paniereCrumbs } from './panieri'
 
 type Editing<T> = { mode: 'new' } | { mode: 'edit'; item: T } | null
 
@@ -110,8 +111,10 @@ export function CoursePage({ id }: { id: string }) {
   const toast = useToast()
   const course = useLoad(() => call('getCourse', id), [id])
   const subjects = useLoad(() => call('listSubjects', id), [id])
+  const panieri = useLoad(async () => ({ list: await call('listCoursePanieri', id), progress: await call('quizProgress') }), [id])
   const [editCourse, setEditCourse] = useState(false)
   const [newSubject, setNewSubject] = useState(false)
+  const [newPaniere, setNewPaniere] = useState(false)
   const del = useDeleteConfirm()
 
   return (
@@ -188,6 +191,53 @@ export function CoursePage({ id }: { id: string }) {
               }
             </LoadState>
           </Section>
+
+          <Section
+            title="Panieri"
+            icon="layers"
+            actions={
+              <>
+                <button className="btn" onClick={() => nav({ page: 'import' })}>
+                  <Icon name="upload" />
+                  Importa
+                </button>
+                <button className="btn btn-primary" onClick={() => setNewPaniere(true)}>
+                  <Icon name="plus" />
+                  Nuovo paniere
+                </button>
+              </>
+            }
+          >
+            <LoadState state={panieri}>
+              {({ list, progress }) =>
+                list.length === 0 ? (
+                  <EmptyState
+                    title="Nessun paniere"
+                    text="Crea un paniere o importa un file di domande: puoi collegarlo a una materia oppure lasciarlo nel corso."
+                    action={
+                      <button className="btn btn-primary" onClick={() => setNewPaniere(true)}>
+                        <Icon name="plus" />
+                        Nuovo paniere
+                      </button>
+                    }
+                  />
+                ) : (
+                  <PaniereGrid panieri={list} progress={progress} showWhere />
+                )
+              }
+            </LoadState>
+          </Section>
+          {newPaniere && (
+            <PaniereModal
+              open
+              initialCourse={c.id}
+              onClose={() => setNewPaniere(false)}
+              onSaved={(p) => {
+                toast('Paniere creato')
+                nav({ page: 'paniere', id: p.id })
+              }}
+            />
+          )}
 
           <NameDescriptionModal
             open={editCourse}
@@ -318,13 +368,13 @@ export function SubjectPage({ id }: { id: string }) {
                           list.reduce((n, p) => n + p.questionCount, 0),
                           'domanda',
                           'domande'
-                        )}: li trovi nella sezione Panieri.`}
+                        )}: li trovi nella pagina del corso e nella sezione Panieri.`}
                   </p>
                 </div>
                 <div className="actions">
-                  <button className="btn" onClick={() => nav({ page: 'panieri', subjectId: s.id })}>
+                  <button className="btn" onClick={() => nav({ page: 'course', id: c.id })}>
                     <Icon name="layers" />
-                    Vai ai panieri
+                    Vai ai panieri del corso
                   </button>
                   <button className="btn btn-primary" onClick={() => setNewPaniere(true)}>
                     <Icon name="plus" />
@@ -379,18 +429,18 @@ export function SubjectPage({ id }: { id: string }) {
               subject.reload()
             }}
           />
-          <NameDescriptionModal
-            open={newPaniere}
-            title="Nuovo paniere"
-            nameLabel="Nome del paniere"
-            onClose={() => setNewPaniere(false)}
-            onSave={async (v) => {
-              const p = await call('createPaniere', { ...v, subjectId: s.id })
-              setNewPaniere(false)
-              toast('Paniere creato')
-              nav({ page: 'paniere', id: p.id })
-            }}
-          />
+          {newPaniere && (
+            <PaniereModal
+              open
+              initialCourse={c.id}
+              initialSubject={s.id}
+              onClose={() => setNewPaniere(false)}
+              onSaved={(p) => {
+                toast('Paniere creato')
+                nav({ page: 'paniere', id: p.id })
+              }}
+            />
+          )}
           <ExamModal
             open={editingExam !== null}
             initial={editingExam?.mode === 'edit' ? editingExam.item : undefined}
@@ -423,9 +473,7 @@ export function PanierePage({ id }: { id: string }) {
   const toast = useToast()
   const ctx = useLoad(async () => {
     const paniere = await call('getPaniere', id)
-    const subject = await call('getSubject', paniere.subjectId)
-    const course = await call('getCourse', subject.courseId)
-    return { paniere, subject, course }
+    return { paniere, ...(await loadPaniereContext(paniere)) }
   }, [id])
   const [search, setSearch] = useState('')
   const questions = useLoad(() => call('listQuestions', { paniereId: id, search, limit: 1000 }), [id, search])
@@ -434,17 +482,14 @@ export function PanierePage({ id }: { id: string }) {
 
   return (
     <LoadState state={ctx}>
-      {({ paniere: p, subject: s, course: c }: { paniere: Paniere; subject: Subject; course: Course }) => (
+      {({ paniere: p, subject: s, course: c }) => (
         <>
           <PageHeader
             icon="layers"
             tone="violet"
-            crumbs={[
-              { label: 'Panieri', onClick: () => nav({ page: 'panieri' }) },
-              { label: `${c.name} › ${s.name}`, onClick: () => nav({ page: 'panieri', subjectId: s.id }) }
-            ]}
+            crumbs={paniereCrumbs(nav, { course: c, subject: s }, false)}
             title={p.name}
-            subtitle={p.description || undefined}
+            subtitle={p.description || (!c && !s ? 'Paniere libero: non è collegato a un corso o a una materia.' : undefined)}
             actions={
               <>
                 <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}><Icon name="plus" />
@@ -452,6 +497,10 @@ export function PanierePage({ id }: { id: string }) {
                 </button>
                 <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}><Icon name="fileUp" />
                   Importa da file
+                </button>
+                <button className="btn" onClick={() => nav({ page: 'review', tab: 'missing', paniereId: p.id })} title="Completa le risposte mancanti e rivedi le domande segnalate">
+                  <Icon name="review" />
+                  Revisione
                 </button>
                 <button className="btn" onClick={() => setEditPaniere(true)}><Icon name="edit" />
                   Modifica
@@ -465,7 +514,7 @@ export function PanierePage({ id }: { id: string }) {
                       run: async () => {
                         await call('deletePaniere', p.id)
                         toast('Paniere eliminato')
-                        nav({ page: 'subject', id: s.id })
+                        nav(s ? { page: 'subject', id: s.id } : c ? { page: 'course', id: c.id } : { page: 'panieri' })
                       }
                     })
                   }
@@ -513,19 +562,18 @@ export function PanierePage({ id }: { id: string }) {
               )
             }
           </LoadState>
-          <NameDescriptionModal
-            open={editPaniere}
-            title="Modifica paniere"
-            nameLabel="Nome del paniere"
-            initial={p}
-            onClose={() => setEditPaniere(false)}
-            onSave={async (v) => {
-              await call('updatePaniere', p.id, { ...v, subjectId: p.subjectId })
-              setEditPaniere(false)
-              toast('Paniere aggiornato')
-              ctx.reload()
-            }}
-          />
+          {editPaniere && (
+            <PaniereModal
+              open
+              paniere={p}
+              onClose={() => setEditPaniere(false)}
+              onSaved={() => {
+                setEditPaniere(false)
+                toast('Paniere aggiornato')
+                ctx.reload()
+              }}
+            />
+          )}
           <DeleteDialog del={del} />
         </>
       )}
