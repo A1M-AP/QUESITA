@@ -13,7 +13,8 @@ import { seed, tempDir } from './helpers'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
-  for (const c of cleanups.splice(0)) c()
+  // In ordine inverso: prima si chiude il database, poi si cancella la cartella (su Windows serve).
+  for (const c of cleanups.splice(0).reverse()) c()
 })
 
 function open() {

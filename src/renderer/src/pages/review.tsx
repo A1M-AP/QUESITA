@@ -260,8 +260,8 @@ function ReviewCard({
         return (
           <section className="panel review-card" aria-label="Domanda da sistemare">
             <div className="review-head">
-              <span className="pill pill-accent">
-                {position} di {total}
+              <span className="pill pill-accent" title={`${position - 1} sistemate in questa sessione`}>
+                {total - position + 1 === 1 ? 'Ultima rimasta' : `${total - position + 1} rimaste`}
               </span>
               <button className="link small" onClick={() => nav({ page: 'question', id: q.id })}>
                 Apri il dettaglio

@@ -2883,3 +2883,12 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .editor > .segmented { margin-bottom: 12px; }
 .btn-primary kbd { background: rgba(255, 255, 255, 0.18); color: #fff; border-color: rgba(255, 255, 255, 0.35); box-shadow: none; }
 .day-panel-head h2 { white-space: nowrap; }
+/* Finestra predefinita (circa 780 px utili): tutte le voci del menu senza scorrere. */
+@media (max-height: 840px) {
+  .nav-item { min-height: 31px; padding-top: 4px; padding-bottom: 4px; }
+  .nav-group { margin-top: 7px; gap: 0; }
+  .nav-group-label { padding-bottom: 2px; font-size: 0.68rem; }
+  .brand { min-height: 40px; }
+  .sidebar-bottom { gap: 5px; padding-top: 6px; margin-top: 6px; }
+  .sidebar-bottom .sidebar-footer { padding-top: 6px; padding-bottom: 6px; }
+}
