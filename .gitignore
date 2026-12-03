@@ -10,3 +10,7 @@ QUESITA-data/
 *.sqlite
 *.sqlite-*
 *.db
+
+# File di sistema di Windows
+desktop.ini
+Thumbs.db
