@@ -437,11 +437,51 @@ describe('servizio sovraccarico', () => {
     const out = await cloud.verifier.verify(input, new AbortController().signal)
     expect(out).toBeTruthy()
     expect(calls).toBe(2)
-    expect(usage.requestsOn('2026-12-02')).toBe(2)
+    // Solo la richiesta riuscita conta nel limite.
+    expect(usage.requestsOn('2026-12-02')).toBe(1)
   })
 
   it('dopo tre 503 la verifica resta da ritentare, con un messaggio chiaro', async () => {
     const { cloud } = cloudSetup({ chat: () => async () => { throw errorForStatus(503) } })
     await expect(cloud.verifier.verify(input, new AbortController().signal)).rejects.toThrow(/sovraccarico/)
+  })
+
+  it('le richieste non servite (503) non consumano il limite e il cloud si ferma per un po', async () => {
+    const { cloud, usage } = cloudSetup({ chat: () => async () => { throw errorForStatus(503) } })
+    for (let i = 0; i < 3; i++) await expect(cloud.verifier.verify(input, new AbortController().signal)).rejects.toThrow()
+    expect(usage.requestsOn('2026-12-02')).toBe(0)
+    expect(usage.list('2026-12-02')[0]!.errors).toBe(9)
+    expect(cloud.remainingToday()).toBe(3)
+    const a = await cloud.availability('cloud')
+    expect(a.available).toBe(false)
+    expect(a.reason).toMatch(/sovraccarico/)
+  })
+})
+
+describe('elenco dei modelli', () => {
+  it('chiede i modelli al servizio con la chiave, senza contenuti', async () => {
+    const t = tempDir()
+    const { db } = openDatabase(join(t.dir, 'q.sqlite'))
+    cleanups.push(() => {
+      db.close()
+      t.cleanup()
+    })
+    const settings = new SettingsStore(db)
+    const p = provider({ kind: 'openai-compatible', baseUrl: 'https://api.example.test/v1' })
+    settings.update({ aiProviders: [p] })
+    const seen: Array<[string, unknown]> = []
+    const cloud = createCloudAi({
+      settings: () => settings.get(),
+      secrets: memorySecrets({ p1: 'chiave-0001' }),
+      usage: new SqliteAiUsageStore(db),
+      isOnline: () => true,
+      fetch: (async (url: string, init: RequestInit) => {
+        seen.push([url, init.headers])
+        return json(200, { data: [{ id: 'models/b-model' }, { id: 'a-model' }] })
+      }) as unknown as typeof fetch
+    })
+    expect(await cloud.listModels(p)).toEqual(['a-model', 'b-model'])
+    expect(seen[0]![0]).toBe('https://api.example.test/v1/models')
+    expect(seen[0]![1]).toEqual({ Authorization: 'Bearer chiave-0001' })
   })
 })

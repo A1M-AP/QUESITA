@@ -11,7 +11,7 @@ import {
   type VerifierAvailability,
   type VerifierOutput
 } from '../verification/types'
-import { AiCallError, createChat, type ChatFn } from './adapters'
+import { AiCallError, createChat, errorForStatus, type ChatFn } from './adapters'
 import { buildUserMessage, ESTIMATED_TOKENS_PER_REQUEST, refusalOutput, SYSTEM_PROMPT, toVerifierOutput } from './prompt'
 
 export const CLOUD_VERIFIER_ID = 'ai-cloud'
@@ -59,10 +59,14 @@ export interface CloudDeps {
   now?: () => Date
   /** Attesa tra un tentativo e l'altro (sostituibile nei test). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  fetch?: typeof fetch
 }
 
 /** Attese prima di ritentare quando il servizio è sovraccarico (errori 500, 502, 503, 504). */
 export const OVERLOAD_RETRY_DELAYS_MS = [3_000, 8_000]
+/** Dopo tante domande di fila con il servizio sovraccarico, il cloud si ferma per un po'. */
+export const OVERLOAD_PAUSE_AFTER = 3
+export const OVERLOAD_PAUSE_MS = 15 * 60_000
 
 const defaultSleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -138,6 +142,18 @@ export function createCloudAi(deps: CloudDeps) {
   const today = () => localDay(now())
   const cloudIds = () => deps.settings().aiProviders.filter((p) => scopeOf(p) === 'cloud').map((p) => p.id)
   /** Il limite giornaliero vale solo per le richieste cloud (quelle che possono costare). */
+  /** Pausa automatica del cloud dopo molti errori di sovraccarico di fila (evita richieste inutili). */
+  let overloadStreak = 0
+  let pausedUntil = 0
+  const noteOverload = (overloaded: boolean) => {
+    if (!overloaded) {
+      overloadStreak = 0
+      pausedUntil = 0
+      return
+    }
+    overloadStreak++
+    if (overloadStreak >= OVERLOAD_PAUSE_AFTER) pausedUntil = now().getTime() + OVERLOAD_PAUSE_MS
+  }
   const usedToday = () => deps.usage.requestsOn(today(), cloudIds())
   const remainingToday = () => Math.max(0, deps.settings().aiDailyLimit - usedToday())
 
@@ -156,6 +172,10 @@ export function createCloudAi(deps: CloudDeps) {
       if (s.offlineMode) return { available: false, reason: 'modalità offline attiva' }
       if (usable('cloud').length === 0) return { available: false, reason: 'nessun provider cloud pronto (chiave, consenso o attivazione mancanti)' }
       if (!deps.isOnline()) return { available: false, reason: 'computer offline' }
+      if (pausedUntil > now().getTime()) {
+        const at = new Date(pausedUntil).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+        return { available: false, reason: `il servizio cloud risponde "sovraccarico" da diverse richieste: nuovo tentativo dopo le ${at}` }
+      }
       if (remainingToday() === 0) {
         return { available: false, reason: `limite giornaliero raggiunto (${usedToday()} richieste cloud oggi, limite ${s.aiDailyLimit})` }
       }
@@ -194,7 +214,9 @@ export function createCloudAi(deps: CloudDeps) {
       deps.usage.record(day, p.id, { requests: 1, inputTokens: res.inputTokens, outputTokens: res.outputTokens, errors: 0 })
       return res
     } catch (e) {
-      deps.usage.record(day, p.id, { requests: 1, inputTokens: 0, outputTokens: 0, errors: 1 })
+      // Un servizio sovraccarico o irraggiungibile non ha elaborato nulla: l'errore si registra ma non consuma il limite.
+      const notServed = e instanceof AiCallError && (e.kind === 'server' || e.kind === 'network' || e.kind === 'aborted')
+      deps.usage.record(day, p.id, { requests: notServed ? 0 : 1, inputTokens: 0, outputTokens: 0, errors: 1 })
       if (scopeOf(p) === 'local') probeCache.delete(p.baseUrl)
       throw e
     }
@@ -217,6 +239,7 @@ export function createCloudAi(deps: CloudDeps) {
           }
           try {
             const res = await call(p, SYSTEM_PROMPT, user, signal)
+            if (scope === 'cloud') noteOverload(false)
             const meta = { model: res.model || p.model, provider: p.name }
             if (res.refused) return refusalOutput(meta)
             if (res.truncated) throw new AiCallError('server', 'Risposta troncata dal servizio.')
@@ -228,6 +251,7 @@ export function createCloudAi(deps: CloudDeps) {
           } catch (e) {
             if (!(e instanceof AiCallError)) throw e
             if (e.kind === 'aborted') throw new TemporaryVerificationError('Tempo massimo superato')
+            if (scope === 'cloud') noteOverload(e.kind === 'server')
             const msg = `${p.name}: ${e.message}`
             if (e.retryable) retryable = msg
             else permanent = msg
@@ -260,6 +284,7 @@ export function createCloudAi(deps: CloudDeps) {
       try {
         const res = await call(p, 'Rispondi solo con la parola OK.', 'Prova di connessione.', controller.signal)
         probeCache.delete(p.baseUrl)
+        if (scope === 'cloud') noteOverload(false)
         return { ok: true, message: 'Connessione riuscita.', model: res.model || p.model }
       } catch (e) {
         if (e instanceof AiCallError) {
@@ -272,6 +297,37 @@ export function createCloudAi(deps: CloudDeps) {
           return { ok: false, message, model: '' }
         }
         throw e
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+
+    /**
+     * Modelli offerti dal servizio (API compatibili: GET /models). Non invia contenuti e non conta nel limite.
+     * Serve a scegliere un modello preciso quando un alias (es. "...-latest") non risponde.
+     */
+    async listModels(p: AiProvider): Promise<string[]> {
+      if (p.kind !== 'openai-compatible') throw new AiCallError('request', 'Elenco dei modelli disponibile solo per le API compatibili.')
+      const key = deps.secrets.get(p.id)
+      if (scopeOf(p) === 'cloud') {
+        if (deps.settings().offlineMode) throw new AiCallError('network', 'Modalità offline attiva.')
+        if (key === null) throw new AiCallError('auth', 'Salva prima la chiave.')
+      }
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 20_000)
+      try {
+        const res = await (deps.fetch ?? fetch)(`${p.baseUrl}/models`, {
+          headers: key ? { Authorization: `Bearer ${key}` } : {},
+          signal: controller.signal,
+          redirect: 'error'
+        })
+        if (!res.ok) throw errorForStatus(res.status)
+        const body = (await res.json().catch(() => null)) as { data?: Array<{ id?: unknown }> } | null
+        const ids = Array.isArray(body?.data) ? body.data.map((m) => (typeof m?.id === 'string' ? m.id.replace(/^models\//, '') : '')).filter(Boolean) : []
+        return [...new Set(ids)].sort().slice(0, 300)
+      } catch (e) {
+        if (e instanceof AiCallError) throw e
+        throw new AiCallError('network', 'Il servizio non risponde: controlla la connessione.')
       } finally {
         clearTimeout(timer)
       }

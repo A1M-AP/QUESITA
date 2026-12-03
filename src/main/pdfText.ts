@@ -71,11 +71,72 @@ export async function extractPdfText(data: Uint8Array): Promise<PdfTextResult> {
   }
 }
 
-/** Ricostruisce le righe ordinando i frammenti per posizione verticale e orizzontale. */
+type Part = { str: string; x: number; y: number; w: number; h: number }
+
+/**
+ * Ricostruisce le righe ordinando i frammenti per posizione verticale e orizzontale.
+ * Le pagine a due colonne (come le banche dati dei concorsi) si leggono prima a sinistra e poi a destra;
+ * titoli e intestazioni a tutta larghezza restano al loro posto.
+ */
 export function itemsToLines(items: TextItem[]): string[] {
-  const parts = items
-    .filter((i) => typeof i.str === 'string')
+  const parts: Part[] = items
+    .filter((i) => typeof i.str === 'string' && i.str.trim() !== '')
     .map((i) => ({ str: i.str, x: i.transform[4] ?? 0, y: i.transform[5] ?? 0, w: i.width, h: Math.abs(i.height) || 10 }))
+  const split = findGutter(parts)
+  if (split === null) return rowsToLines(parts)
+  const spanning = parts.filter((p) => crosses(p, split)).sort((a, b) => b.y - a.y)
+  const rest = parts.filter((p) => !crosses(p, split))
+  const out: string[] = []
+  // Fasce orizzontali separate dai titoli a tutta larghezza: in ognuna, colonna sinistra e poi destra.
+  let top = Infinity
+  for (const band of [...spanning.map((p) => p.y), -Infinity]) {
+    const inBand = rest.filter((p) => p.y < top && p.y > band)
+    out.push(...rowsToLines(inBand.filter((p) => p.x < split)), ...rowsToLines(inBand.filter((p) => p.x >= split)))
+    const title = spanning.filter((p) => p.y === band)
+    if (title.length) out.push(...rowsToLines(title))
+    top = band
+  }
+  return out
+}
+
+const crosses = (p: Part, s: number) => p.x < s && p.x + p.w > s
+
+/** Cerca un corridoio verticale vuoto vicino al centro del testo; null se la pagina è a una colonna. */
+export function findGutter(parts: Part[]): number | null {
+  if (parts.length < 12) return null
+  const minX = Math.min(...parts.map((p) => p.x))
+  const maxX = Math.max(...parts.map((p) => p.x + p.w))
+  const range = maxX - minX
+  if (range < 200) return null
+  // Per ogni posizione si contano i frammenti che la attraversano; si sceglie il centro del corridoio più largo.
+  const from = Math.floor(minX + range * 0.3)
+  const to = Math.ceil(minX + range * 0.7)
+  const counts: number[] = []
+  for (let x = from; x <= to; x++) counts.push(parts.filter((p) => crosses(p, x)).length)
+  const min = Math.min(...counts)
+  let bestRun = { start: 0, len: 0 }
+  for (let i = 0; i < counts.length; ) {
+    if (counts[i] !== min) {
+      i++
+      continue
+    }
+    let j = i
+    while (j < counts.length && counts[j] === min) j++
+    if (j - i > bestRun.len) bestRun = { start: i, len: j - i }
+    i = j
+  }
+  if (bestRun.len < 2) return null
+  const best = { s: from + bestRun.start + Math.floor(bestRun.len / 2), cross: min }
+  if (!best || best.cross > Math.max(2, parts.length * 0.05)) return null
+  const rows = (side: Part[]) => new Set(side.map((p) => Math.round(p.y))).size
+  const left = parts.filter((p) => !crosses(p, best!.s) && p.x < best!.s)
+  const right = parts.filter((p) => !crosses(p, best!.s) && p.x >= best!.s)
+  if (rows(left) < 5 || rows(right) < 5) return null
+  if (left.length < parts.length * 0.15 || right.length < parts.length * 0.15) return null
+  return best.s
+}
+
+function rowsToLines(parts: Part[]): string[] {
   // Raggruppa per riga con tolleranza pari a metà altezza del carattere.
   const rows: Array<{ y: number; h: number; items: typeof parts }> = []
   for (const p of parts) {

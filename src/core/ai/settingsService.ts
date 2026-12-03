@@ -8,11 +8,12 @@ import { notFound, UserFacingError } from '../errors'
 import { AI_MODES, aiProvider, usesCloudAi, usesLocalAi, type AiProvider, type AppSettings } from '../settings'
 import type { VerificationService } from '../verification/service'
 import { costOf, localDay, scopeOf, type CloudAi, type SecretStore } from './cloudVerifier'
+import { AiCallError } from './adapters'
 
 export interface AiSettingsDeps {
   settings: { get(): AppSettings; update(patch: unknown): AppSettings }
   secrets: SecretStore
-  cloud: Pick<CloudAi, 'providerState' | 'remainingToday' | 'testProvider' | 'today' | 'availability' | 'discoverLocal'>
+  cloud: Pick<CloudAi, 'providerState' | 'remainingToday' | 'testProvider' | 'today' | 'availability' | 'discoverLocal' | 'listModels'>
   verification: Pick<VerificationService, 'countLatestModeNotIn' | 'enqueueLatestModeNotIn' | 'queuedCount'>
   usage?: { list(sinceDay: string): Array<{ day: string; providerId: string; requests: number; inputTokens: number; outputTokens: number; errors: number }> }
   log: { info(m: string): void }
@@ -213,6 +214,15 @@ export function createAiSettingsService(deps: AiSettingsDeps) {
 
     testProvider(id: unknown) {
       return deps.cloud.testProvider(findProvider(id))
+    },
+
+    async listModels(id: unknown) {
+      try {
+        return await deps.cloud.listModels(findProvider(id))
+      } catch (e) {
+        if (e instanceof AiCallError) throw new UserFacingError(e.message, 'validation')
+        throw e
+      }
     },
 
     discoverLocal() {

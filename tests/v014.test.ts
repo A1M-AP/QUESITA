@@ -128,3 +128,26 @@ describe('file delle lezioni', () => {
     expect(store.get('l1')!.files.map((f) => f.name)).toEqual(['appunti.docx', 'Àtomo.txt', 'Lezione 2.pdf', 'Lezione 10.pdf'])
   })
 })
+
+describe('PDF a due colonne', () => {
+  it('legge prima la colonna sinistra e poi la destra, con il titolo in cima', async () => {
+    const { itemsToLines } = await import('../src/main/pdfText')
+    const it = (str: string, x: number, y: number, w = 220) => ({ str, transform: [10, 0, 0, 10, x, y], width: w, height: 10 })
+    const left = ['1. Prima domanda:', 'A) Uno.', 'B) Due.', '2. Seconda domanda:', 'A) Tre.', 'B) Quattro.', '3. Terza:', 'A) Cinque.']
+    const right = ['4. Quarta domanda:', 'A) Sei.', 'B) Sette.', '5. Quinta:', 'A) Otto.', 'B) Nove.', 'C) Dieci.', 'D) Undici.']
+    const items = [
+      it('DIRITTO COSTITUZIONALE', 213, 800, 170),
+      ...left.map((s, i) => it(s, 12, 770 - i * 14)),
+      ...right.map((s, i) => it(s, 280, 770 - i * 14)),
+      it('12 di 773', 270, 20, 40)
+    ]
+    expect(itemsToLines(items)).toEqual(['DIRITTO COSTITUZIONALE', ...left, ...right, '12 di 773'])
+  })
+
+  it('una pagina a una colonna resta com’era', async () => {
+    const { itemsToLines } = await import('../src/main/pdfText')
+    const lines = Array.from({ length: 20 }, (_, i) => `Riga ${i} di un testo che occupa tutta la larghezza della pagina`)
+    const items = lines.map((s, i) => ({ str: s, transform: [10, 0, 0, 10, 40, 780 - i * 14], width: 500, height: 10 }))
+    expect(itemsToLines(items)).toEqual(lines)
+  })
+})

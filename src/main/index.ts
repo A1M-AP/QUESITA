@@ -588,6 +588,7 @@ function registerIpc(result: OpenResult): void {
     aiDeleteKey: (id) => ai.deleteKey(id),
     aiSetConsent: (id, given) => ai.setConsent(id, given),
     aiTestProvider: (id) => ai.testProvider(id),
+    aiListModels: (id) => ai.listModels(id),
     aiDiscoverLocal: () => ai.discoverLocal(),
     aiVerifyPending: async () => {
       const n = ai.verifyPending()

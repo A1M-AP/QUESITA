@@ -73,7 +73,22 @@ function ProviderModal({
   )
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const [listed, setListed] = useState<string[] | null>(null)
+  const [listing, setListing] = useState(false)
   const set = (patch: Partial<ProviderForm>) => setForm((f) => ({ ...f, ...patch }))
+  const listModels = async () => {
+    if (!initial) return
+    setListing(true)
+    try {
+      const m = await call('aiListModels', initial.id)
+      setListed(m)
+      if (m.length === 0) setErrors((e) => ({ ...e, model: 'Il servizio non ha restituito modelli.' }))
+    } catch (err) {
+      setErrors((e) => ({ ...e, model: errorMessage(err) }))
+    } finally {
+      setListing(false)
+    }
+  }
   const price = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')))
 
   const submit = async (e: FormEvent) => {
@@ -130,10 +145,32 @@ function ProviderModal({
                 ))}
               </select>
             ) : (
-              <input {...p} value={form.model} onChange={(e) => set({ model: e.target.value })} required />
+              <>
+                <input {...p} value={form.model} onChange={(e) => set({ model: e.target.value })} list={listed ? 'provider-models' : undefined} required />
+                {listed && (
+                  <datalist id="provider-models">
+                    {listed.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                )}
+              </>
             )
           }
         </Field>
+        {initial && form.kind === 'openai-compatible' && !(models && models.length > 0) && (
+          <div className="model-list-row">
+            <button type="button" className="btn btn-small" onClick={() => void listModels()} disabled={listing}>
+              <Icon name="search" size={16} />
+              {listing ? 'Richiesta in corso…' : 'Mostra i modelli del servizio'}
+            </button>
+            <span className="muted small">
+              {listed
+                ? `${listed.length} modelli: scrivi nel campo per sceglierne uno. Un nome preciso è spesso più stabile di un alias come “-latest”.`
+                : 'Chiede al servizio l’elenco dei modelli: non invia contenuti e non conta nel limite giornaliero.'}
+            </span>
+          </div>
+        )}
         <div className="field-row">
           <Field label="Prezzo input (per 1M token)" error={errors.priceInputPerM} hint="Facoltativo, solo per le stime.">
             {(p) => (

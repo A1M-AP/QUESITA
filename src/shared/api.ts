@@ -110,6 +110,8 @@ export interface AppMethods {
   aiDeleteKey(id: string): Promise<AiStatus>
   aiSetConsent(id: string, given: boolean): Promise<AiStatus>
   aiTestProvider(id: string): Promise<{ ok: boolean; message: string; model: string }>
+  /** Modelli offerti dal servizio (API compatibili), per scegliere un nome preciso. */
+  aiListModels(id: string): Promise<string[]>
   /** Servizi AI locali rilevati su questo computer e modelli installati. */
   aiDiscoverLocal(): Promise<Array<{ name: string; baseUrl: string; reachable: boolean; models: string[] }>>
   quizCreate(input: NewQuizInput): QuizView

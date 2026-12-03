@@ -3175,3 +3175,4 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .widget-bar { display: flex; align-items: center; gap: 2px; padding: 2px 4px 6px 10px; }
 .widget-name { flex: 1; font-weight: 600; font-size: 0.9rem; color: var(--muted); }
 .widget-body > :last-child { margin-bottom: 0; }
+.model-list-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -4px 0 12px; }
