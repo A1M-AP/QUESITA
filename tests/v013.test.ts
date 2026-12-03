@@ -165,6 +165,8 @@ describe('esportazione', () => {
     expect(html).toContain('&lt;b&gt;Quale?&lt;/b&gt;')
     expect(html).not.toContain('<b>Quale?</b>')
     expect(html).toContain('<h2>Risposte</h2>')
+    const inline = questionsHtml('T', [{ ...qs[0]!, options: [{ text: 'una risposta lunga', correct: true }] }], { withAnswers: true, answersAtEnd: false })
+    expect(inline).toContain('una risposta&nbsp;lunga&nbsp;✓')
     expect(resultsCsv([{ title: 'Quiz', createdAt: new Date().toISOString(), finishedAt: null, total: 4, correct: 3, wrong: 1, skipped: 0, score: null }])).toContain('"75%"')
   })
 })

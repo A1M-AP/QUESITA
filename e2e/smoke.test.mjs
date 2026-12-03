@@ -5,7 +5,7 @@
  */
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createRequire } from 'node:module'
@@ -15,6 +15,9 @@ import { _electron } from 'playwright-core'
 const require = createRequire(import.meta.url)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dataDir = mkdtempSync(join(tmpdir(), 'quesita-e2e-'))
+// I file esportati finiscono qui, senza aprire le finestre di salvataggio.
+const saveDir = join(dataDir, 'esportati')
+mkdirSync(saveDir)
 let app
 let w
 
@@ -22,7 +25,7 @@ before(async () => {
   app = await _electron.launch({
     executablePath: require('electron'),
     args: [root, '--no-sandbox', '--password-store=basic'],
-    env: { ...process.env, QUESITA_DATA_DIR: dataDir }
+    env: { ...process.env, QUESITA_DATA_DIR: dataDir, QUESITA_TEST_SAVE_DIR: saveDir }
   })
   w = await app.firstWindow()
   await w.setViewportSize({ width: 1280, height: 800 })
@@ -117,6 +120,16 @@ test('un impegno settimanale compare in più giorni', async () => {
   await dlg.getByLabel('Ripetizione').selectOption('weekly')
   await dlg.getByRole('button', { name: 'Salva' }).click()
   await w.locator('.ios-chip', { hasText: 'Lezione ricorrente' }).nth(1).waitFor()
+})
+
+test('l’agenda si esporta in .ics', async () => {
+  const res = await w.evaluate(() => window.quesita.call('agendaExportIcs', [true]))
+  assert.equal(res.ok, true)
+  assert.equal(dirname(res.value), saveDir)
+  const ics = readFileSync(res.value, 'utf8')
+  assert.match(ics, /BEGIN:VCALENDAR/)
+  assert.match(ics, /Lezione ricorrente/)
+  assert.match(ics, /RRULE:FREQ=WEEKLY/)
 })
 
 test('nessun errore nella pagina', () => {

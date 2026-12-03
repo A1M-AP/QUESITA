@@ -62,6 +62,21 @@ if (!app.requestSingleInstanceLock()) {
 
 let opened: OpenResult | null = null
 let mainWindow: BrowserWindow | null = null
+
+/**
+ * Solo per i test automatici: con QUESITA_TEST_SAVE_DIR (cartella assoluta) i salvataggi vanno lì senza finestra,
+ * con QUESITA_TEST_OPEN_FILE (file assoluto) le aperture di un file usano quel file. Senza variabili: finestre normali.
+ */
+const testSaveDir = process.env.QUESITA_TEST_SAVE_DIR
+const testOpenFile = process.env.QUESITA_TEST_OPEN_FILE
+async function askSave(opts: Electron.SaveDialogOptions): Promise<{ canceled: boolean; filePath?: string }> {
+  if (testSaveDir && isAbsolute(testSaveDir)) return { canceled: false, filePath: join(testSaveDir, basename(opts.defaultPath ?? 'file')) }
+  return dialog.showSaveDialog(mainWindow!, opts)
+}
+async function askOpen(opts: Electron.OpenDialogOptions): Promise<{ canceled: boolean; filePaths: string[] }> {
+  if (testOpenFile && isAbsolute(testOpenFile) && opts.properties?.includes('openFile')) return { canceled: false, filePaths: [testOpenFile] }
+  return dialog.showOpenDialog(mainWindow!, opts)
+}
 let runner: Runner | null = null
 let lastOperation: AppliedOperation | null = null
 
@@ -446,7 +461,7 @@ function registerIpc(result: OpenResult): void {
     listBackups: () => listBackups(paths.backups),
     createBackup: () => createBackup(db, paths.backups, 'manuale'),
     exportDatabase: async () => {
-      const choice = await dialog.showSaveDialog(mainWindow!, {
+      const choice = await askSave({
         title: 'Esporta una copia del database',
         defaultPath: `QUESITA-${timestampForFile()}.sqlite`,
         filters: [{ name: 'Database QUESITA', extensions: ['sqlite'] }]
@@ -464,7 +479,7 @@ function registerIpc(result: OpenResult): void {
     importChooseFile: async (paniereId, archiveOriginal) => {
       if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
       service.getPaniere(paniereId)
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: 'Scegli il file da importare',
         properties: ['openFile'],
         filters: [
@@ -485,7 +500,7 @@ function registerIpc(result: OpenResult): void {
     },
     importAddSolutionsFile: async (id) => {
       imports.get(id)
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: 'Scegli il file delle soluzioni',
         properties: ['openFile'],
         filters: [{ name: 'Soluzioni (PDF o testo)', extensions: ['pdf', 'txt'] }]
@@ -650,7 +665,7 @@ function registerIpc(result: OpenResult): void {
     },
     globalSearch: (term) => (typeof term === 'string' && term.trim().length >= 2 ? stats.search(term.trim().slice(0, 120), 6) : []),
     agendaExportIcs: async (withExams) => {
-      const choice = await dialog.showSaveDialog(mainWindow!, {
+      const choice = await askSave({
         title: 'Esporta l’agenda',
         defaultPath: `QUESITA-agenda-${localDay(new Date())}.ics`,
         filters: [{ name: 'Calendario iCalendar', extensions: ['ics'] }]
@@ -668,7 +683,7 @@ function registerIpc(result: OpenResult): void {
       return choice.filePath
     },
     agendaImportIcs: async () => {
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: 'Importa un calendario (.ics)',
         properties: ['openFile'],
         filters: [{ name: 'Calendario iCalendar', extensions: ['ics', 'ical', 'ifb', 'icalendar'] }]
@@ -700,7 +715,7 @@ function registerIpc(result: OpenResult): void {
       const format = i.format === 'pdf' ? 'pdf' : 'csv'
       const { title, rows } = exportRows(typeof i.paniereId === 'string' && i.paniereId ? i.paniereId : null)
       if (rows.length === 0) throw new UserFacingError('Non ci sono domande da esportare.', 'validation')
-      const choice = await dialog.showSaveDialog(mainWindow!, {
+      const choice = await askSave({
         title: format === 'pdf' ? 'Esporta in PDF' : 'Esporta per Excel',
         defaultPath: `${safeName(title)}.${format}`,
         filters: [format === 'pdf' ? { name: 'PDF', extensions: ['pdf'] } : { name: 'CSV per Excel', extensions: ['csv'] }]
@@ -718,7 +733,7 @@ function registerIpc(result: OpenResult): void {
     exportResults: async () => {
       const sessions = quiz.listSessions(500)
       if (sessions.length === 0) throw new UserFacingError('Non ci sono ancora sessioni da esportare.', 'validation')
-      const choice = await dialog.showSaveDialog(mainWindow!, {
+      const choice = await askSave({
         title: 'Esporta i risultati per Excel',
         defaultPath: `QUESITA-risultati-${localDay(new Date())}.csv`,
         filters: [{ name: 'CSV per Excel', extensions: ['csv'] }]
@@ -728,7 +743,7 @@ function registerIpc(result: OpenResult): void {
       return choice.filePath
     },
     backupMirrorChoose: async () => {
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: 'Scegli la cartella per le copie di sicurezza (es. OneDrive)',
         properties: ['openDirectory', 'createDirectory']
       })
@@ -768,7 +783,7 @@ function registerIpc(result: OpenResult): void {
     paniereApplySolutions: async (paniereId) => {
       if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
       service.getPaniere(paniereId)
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: 'Scegli il file delle soluzioni',
         properties: ['openFile'],
         filters: [{ name: 'Soluzioni (PDF o testo)', extensions: ['pdf', 'txt'] }]
@@ -832,7 +847,7 @@ function registerIpc(result: OpenResult): void {
     lessonMove: (id, direction) => lessons.move(id, direction),
     lessonAddFiles: async (lessonId) => {
       const l = lessons.get(lessonId)
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: `Aggiungi file a “${l.title}”`,
         properties: ['openFile', 'multiSelections']
       })
@@ -889,7 +904,7 @@ function registerIpc(result: OpenResult): void {
       return { name: basename(file), ...inspectBackup(file) }
     },
     backupImportFile: async () => {
-      const choice = await dialog.showOpenDialog(mainWindow!, {
+      const choice = await askOpen({
         title: 'Scegli una copia di QUESITA da ripristinare',
         properties: ['openFile'],
         filters: [{ name: 'Database QUESITA', extensions: ['sqlite'] }]

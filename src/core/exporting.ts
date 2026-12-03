@@ -90,7 +90,7 @@ export function questionsHtml(title: string, questions: ExportQuestion[], opts: 
       const opt = q.options
         .map(
           (o, i) =>
-            `<li class="${showInline && o.correct ? 'ok' : ''}"><b>${optionLetter(i)}</b> ${h(o.text)}${showInline && o.correct ? ' ✓' : ''}</li>`
+            `<li class="${showInline && o.correct ? 'ok' : ''}"><b>${optionLetter(i)}</b> ${showInline && o.correct ? `${h(o.text).replace(/ (\S+)$/, '&nbsp;$1')}&nbsp;✓` : h(o.text)}</li>`
         )
         .join('')
       const open =
