@@ -3,6 +3,7 @@ import type { AppSettings } from '../../../core/settings'
 import { call, errorMessage } from '../api'
 import { AiSettingsSection } from './ai'
 import { ConfirmDialog, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
+import { Icon } from '../components/icons'
 
 const MODE_LABEL = {
   'profilo-utente': 'Cartella del profilo utente (predefinita)',
@@ -89,9 +90,9 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
 
   return (
     <>
-      <PageHeader title="Impostazioni" />
+      <PageHeader title="Impostazioni" subtitle="Aspetto, dati locali, copie di sicurezza e intelligenza artificiale." icon="settings" tone="muted" help="dati" />
 
-      <Section title="Aspetto">
+      <Section title="Aspetto" icon="eye">
         <LoadState state={settings}>
           {(s) => (
             <fieldset className="kind-switch">
@@ -113,7 +114,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
         </LoadState>
       </Section>
 
-      <Section title="Dati locali">
+      <Section title="Dati locali" icon="disk">
         <LoadState state={info}>
           {(i) => (
             <>
@@ -161,7 +162,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                 <button
                   className="btn"
                   onClick={() => call('openDataFolder').catch((e) => toast(errorMessage(e), 'error'))}
-                >
+                ><Icon name="folder" />
                   Apri la cartella dati
                 </button>
               </div>
@@ -172,6 +173,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
 
       <Section
         title="Copie di sicurezza"
+        icon="backup"
         actions={
           <>
             <button
@@ -188,7 +190,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                   setBusy(false)
                 }
               }}
-            >
+            ><Icon name="download" />
               Esporta copia…
             </button>
             <button
@@ -206,7 +208,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                   setBusy(false)
                 }
               }}
-            >
+            ><Icon name="backup" />
               Crea copia ora
             </button>
           </>
@@ -232,7 +234,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                 toast(errorMessage(e), 'error')
               }
             }}
-          >
+          ><Icon name="fileUp" />
             Ripristina da file…
           </button>
         </div>
@@ -281,7 +283,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                       <td>{formatDateTime(b.createdAt)}</td>
                       <td>{formatSize(b.sizeBytes)}</td>
                       <td>
-                        <button className="btn btn-small" onClick={() => void inspectAndAsk(b.name)}>
+                        <button className="btn btn-small" onClick={() => void inspectAndAsk(b.name)}><Icon name="history" />
                           Ripristina
                         </button>
                       </td>
@@ -296,7 +298,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
 
       <AiSettingsSection />
 
-      <Section title="Cancella dati">
+      <Section title="Cancella dati" icon="trash">
         <p className="muted">Ogni cancellazione chiede conferma. Corsi, panieri e domande restano, salvo “Elimina tutti i dati”.</p>
         <ul className="plain-list clear-list">
           {CLEAR_ITEMS.map((c) => (
@@ -320,7 +322,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                     }
                   })
                 }
-              >
+              ><Icon name="trash" />
                 Cancella…
               </button>
             </li>
@@ -351,7 +353,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                   }
                 })
               }
-            >
+            ><Icon name="trash" />
               Elimina tutti i dati…
             </button>
           </li>

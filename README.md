@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: **Milestone 7** (versione 0.7.0), tutte le milestone previste sono completate. Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.8.0. Tutte le milestone previste sono completate; la 0.8.0 rinnova l'interfaccia e aggiunge la guida. Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -26,7 +26,11 @@ risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'
 - Dashboard con conteggi reali, riquadro di studio, panieri recenti e prossimi esami.
 - Impostazioni: tema (sistema, chiaro, scuro), cartella dati, copie di sicurezza manuali e automatiche,
   esportazione e **ripristino** di una copia, **cancellazione dei dati** per categoria o completa.
-- Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore.
+- Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore, icone su pulsanti,
+  menu e stati di verifica, tema chiaro e scuro.
+- **Guida integrata** (menu Supporto › Guida, oppure tasto **F1** da qualunque pagina): primi passi,
+  importazione, verifica, AI, quiz, copie di sicurezza, scorciatoie e domande frequenti. Le pagine principali
+  hanno un pulsante "Aiuto" che apre la sezione pertinente.
 - Funziona completamente offline. **Nessun dato viene inviato in rete** finché non attivi l'AI cloud
   (vedi [Intelligenza artificiale](#intelligenza-artificiale)), che è disattivata per impostazione predefinita.
   L'AI locale e la **modalità offline** permettono di usare l'AI senza Internet.
@@ -219,9 +223,9 @@ Comandi utili:
 
 `npm run dist:win` produce due versioni, entrambe senza installazione e senza diritti di amministratore:
 
-- `release\QUESITA-0.7.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.8.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.7.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.8.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Le due versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un

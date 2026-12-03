@@ -8,6 +8,7 @@ import { ConfirmDialog, EmptyState, Field, LoadState, PageHeader, formatDateTime
 import { useNav } from '../nav'
 import { StateTag, VerificationPanel } from './verification'
 import { STATE_LABEL, VERIFICATION_STATES, type VerificationState } from '../../../core/verification/types'
+import { Icon } from '../components/icons'
 
 const KIND_LABEL: Record<QuestionKind, string> = {
   multiple_choice: 'Scelta multipla',
@@ -30,29 +31,41 @@ export function QuestionTable({ items, showPath }: { items: QuestionListItem[]; 
       </thead>
       <tbody>
         {items.map((q) => (
-          <tr key={q.id}>
+          <tr key={q.id} onClick={(e) => (e.target as HTMLElement).closest('button') || nav({ page: 'question', id: q.id })}>
             <td>
               <button className="link question-link" onClick={() => nav({ page: 'question', id: q.id })}>
                 {q.text.length > 160 ? `${q.text.slice(0, 160)}…` : q.text}
               </button>
             </td>
             <td>
-              {KIND_LABEL[q.kind]}
-              {q.kind === 'multiple_choice' && <span className="muted"> · {q.optionCount} opzioni</span>}
+              <span className="kind-cell">
+                <Icon name={q.kind === 'multiple_choice' ? 'quiz' : 'note'} />
+                {KIND_LABEL[q.kind]}
+              </span>
+              {q.kind === 'multiple_choice' && <span className="cell-sub">{q.optionCount} opzioni</span>}
             </td>
             <td>
               {q.hasOriginalAnswer ? (
-                <span className="tag tag-neutral">Indicata</span>
+                <span className="tag tag-neutral">
+                  <Icon name="check" size={13} />
+                  Indicata
+                </span>
               ) : (
-                <span className="tag tag-warn">Non indicata</span>
+                <span className="tag tag-warn">
+                  <Icon name="alert" size={13} />
+                  Non indicata
+                </span>
               )}
             </td>
             <td>
               <StateTag state={q.verificationState} />
             </td>
             {showPath && (
-              <td className="muted">
-                {q.courseName} › {q.subjectName} › {q.paniereName}
+              <td title={`${q.courseName} › ${q.subjectName} › ${q.paniereName}`}>
+                {q.paniereName}
+                <span className="cell-sub">
+                  {q.courseName} › {q.subjectName}
+                </span>
               </td>
             )}
             <td className="muted nowrap">{formatDateTime(q.updatedAt)}</td>
@@ -101,7 +114,7 @@ export function QuestionsPage() {
 
   return (
     <>
-      <PageHeader title="Domande" subtitle="Cerca e filtra tutte le domande salvate." />
+      <PageHeader title="Domande" subtitle="Cerca e filtra tutte le domande salvate." icon="question" help="domande" />
       <div className="toolbar filters">
         <div className="filter-search">
           <label htmlFor="q-search">Cerca</label>
@@ -311,9 +324,10 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
               { label: paniere.name, onClick: () => nav({ page: 'paniere', id: paniere.id }) }
             ]}
             title={question ? 'Modifica domanda' : 'Nuova domanda'}
+            icon={question ? 'edit' : 'plus'}
             actions={
               question && (
-                <button className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
+                <button className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}><Icon name="trash" />
                   Elimina domanda
                 </button>
               )
@@ -375,7 +389,7 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
                         aria-label={`Rimuovi opzione ${optionLetter(i)}`}
                         disabled={options.length <= 2}
                         onClick={() => setOptions((l) => l.filter((x) => x.key !== o.key))}
-                      >
+                      ><Icon name="trash" />
                         Rimuovi
                       </button>
                     </li>
@@ -386,7 +400,7 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
                   className="btn btn-small"
                   disabled={options.length >= 26}
                   onClick={() => setOptions((l) => [...l, draft()])}
-                >
+                ><Icon name="plus" />
                   Aggiungi opzione
                 </button>
               </fieldset>
@@ -415,15 +429,15 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
                 className="btn"
                 onClick={() => nav(question ? { page: 'question', id: question.id } : { page: 'paniere', id: paniere.id })}
                 disabled={busy}
-              >
+              ><Icon name="close" />
                 Annulla
               </button>
               {!question && (
-                <button type="button" className="btn" disabled={busy} onClick={(e) => submit(e, true)}>
+                <button type="button" className="btn" disabled={busy} onClick={(e) => submit(e, true)}><Icon name="save" />
                   Salva e aggiungi un’altra
                 </button>
               )}
-              <button type="submit" className="btn btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-primary" disabled={busy}><Icon name="save" />
                 {busy ? 'Salvataggio…' : 'Salva domanda'}
               </button>
             </div>
@@ -476,9 +490,10 @@ export function QuestionDetailPage({ id }: { id: string }) {
                 { label: paniere.name, onClick: () => nav({ page: 'paniere', id: paniere.id }) }
               ]}
               title="Domanda"
+              icon={q.kind === 'multiple_choice' ? 'quiz' : 'note'}
               subtitle={`${KIND_LABEL[q.kind]} · ${q.origin === 'manual' ? 'inserita manualmente' : `importata da ${q.origin.toUpperCase()}`} · modificata ${formatDateTime(q.updatedAt)}`}
               actions={
-                <button className="btn btn-primary" onClick={() => nav({ page: 'edit-question', id: q.id })}>
+                <button className="btn btn-primary" onClick={() => nav({ page: 'edit-question', id: q.id })}><Icon name="edit" />
                   Modifica
                 </button>
               }

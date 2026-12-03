@@ -7,6 +7,7 @@ import { AI_MODE_LABEL, AI_MODES, PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_
 import type { AiOptions, AiStatus, ProviderForm } from '../../../shared/api'
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, Field, LoadState, Modal, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
+import { Icon } from '../components/icons'
 
 type Provider = AiStatus['providers'][number]
 type Estimate = AiStatus['pendingEstimate']
@@ -161,10 +162,10 @@ function ProviderModal({
           </p>
         )}
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}><Icon name="close" />
             Annulla
           </button>
-          <button className="btn btn-primary" disabled={busy}>
+          <button className="btn btn-primary" disabled={busy}><Icon name="save" />
             {busy ? 'Salvataggio…' : 'Salva'}
           </button>
         </div>
@@ -213,10 +214,10 @@ function KeyModal({ provider, onClose, onSaved }: { provider: Provider; onClose:
           )}
         </Field>
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}><Icon name="close" />
             Annulla
           </button>
-          <button className="btn btn-primary" disabled={busy || key.trim() === ''}>
+          <button className="btn btn-primary" disabled={busy || key.trim() === ''}><Icon name="key" />
             {busy ? 'Salvataggio…' : 'Salva la chiave'}
           </button>
         </div>
@@ -265,7 +266,7 @@ function ProviderCard({
         </div>
         <div className="actions">
           <button className="btn btn-small" disabled={index === 0} aria-label={`Sposta ${p.name} su`} onClick={() => void run(() => call('aiMoveProvider', p.id, 'up'), 'Ordine aggiornato')}>
-            ↑
+            <Icon name="up" />
           </button>
           <button
             className="btn btn-small"
@@ -273,12 +274,12 @@ function ProviderCard({
             aria-label={`Sposta ${p.name} giù`}
             onClick={() => void run(() => call('aiMoveProvider', p.id, 'down'), 'Ordine aggiornato')}
           >
-            ↓
+            <Icon name="down" />
           </button>
-          <button className="btn btn-small" onClick={() => setEditing(true)}>
+          <button className="btn btn-small" onClick={() => setEditing(true)}><Icon name="edit" />
             Modifica
           </button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => setConfirmDelete('provider')}>
+          <button className="btn btn-small btn-danger-ghost" onClick={() => setConfirmDelete('provider')}><Icon name="trash" />
             Elimina
           </button>
         </div>
@@ -374,7 +375,7 @@ function ProviderCard({
               setTesting(false)
             }
           }}
-        >
+        ><Icon name="plug" />
           {testing ? 'Prova in corso…' : 'Prova la connessione'}
         </button>
         <span className="muted small">
@@ -449,6 +450,7 @@ export function AiSettingsSection() {
   return (
     <Section
       title="Intelligenza artificiale"
+      icon="ai"
       actions={
         <>
           <button
@@ -464,10 +466,10 @@ export function AiSettingsSection() {
                 setSearching(false)
               }
             }}
-          >
+          ><Icon name="search" />
             {searching ? 'Ricerca…' : 'Cerca AI locale'}
           </button>
-          <button className="btn" onClick={() => setAdding({})}>
+          <button className="btn" onClick={() => setAdding({})}><Icon name="plus" />
             Aggiungi provider
           </button>
         </>

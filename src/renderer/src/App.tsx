@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppSettings } from '../../core/settings'
 import { call } from './api'
 import { ToastProvider } from './components/ui'
+import { BrandMark, Icon, type IconName } from './components/icons'
+import { GuidePage } from './pages/guide'
 import { NavContext, type Route } from './nav'
 import { DashboardPage } from './pages/dashboard'
 import { QuestionDetailPage, QuestionEditorPage, QuestionsPage } from './pages/questions'
@@ -11,14 +13,38 @@ import { VerificationPage } from './pages/verification'
 import { QuizHomePage, QuizSessionPage } from './pages/quiz'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 
-const NAV_ITEMS: Array<{ label: string; route: Route; match: Route['page'][] }> = [
-  { label: 'Dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
-  { label: 'Corsi', route: { page: 'courses' }, match: ['courses', 'course', 'subject', 'paniere', 'new-question'] },
-  { label: 'Domande', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
-  { label: 'Quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] },
-  { label: 'Importa', route: { page: 'import' }, match: ['import', 'import-review'] },
-  { label: 'Verifiche', route: { page: 'verification' }, match: ['verification'] },
-  { label: 'Impostazioni', route: { page: 'settings' }, match: ['settings'] }
+interface NavItem {
+  label: string
+  icon: IconName
+  route: Route
+  match: Route['page'][]
+  kbd?: string
+}
+
+const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: 'Studio',
+    items: [
+      { label: 'Dashboard', icon: 'dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
+      { label: 'Quiz e ripasso', icon: 'quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] }
+    ]
+  },
+  {
+    label: 'Contenuti',
+    items: [
+      { label: 'Corsi', icon: 'course', route: { page: 'courses' }, match: ['courses', 'course', 'subject', 'paniere', 'new-question'] },
+      { label: 'Domande', icon: 'question', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
+      { label: 'Importa', icon: 'upload', route: { page: 'import' }, match: ['import', 'import-review'] },
+      { label: 'Verifiche', icon: 'verify', route: { page: 'verification' }, match: ['verification'] }
+    ]
+  },
+  {
+    label: 'Supporto',
+    items: [
+      { label: 'Guida', icon: 'help', route: { page: 'guide' }, match: ['guide'], kbd: 'F1' },
+      { label: 'Impostazioni', icon: 'settings', route: { page: 'settings' }, match: ['settings'] }
+    ]
+  }
 ]
 
 function applyTheme(theme: AppSettings['theme']) {
@@ -43,32 +69,58 @@ export function App() {
     })
   }, [])
 
+  // F1 apre la guida da qualunque pagina.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F1') {
+        e.preventDefault()
+        navigate({ page: 'guide' })
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navigate])
+
   return (
     <NavContext.Provider value={navigate}>
       <ToastProvider>
         <div className="layout">
           <nav className="sidebar" aria-label="Navigazione principale">
             <div className="brand">
+              <BrandMark />
               <span className="brand-name">QUESITA</span>
               <span className="brand-payoff">Preparati. Esercitati. Supera.</span>
             </div>
-            <ul>
-              {NAV_ITEMS.map((item) => {
-                const active = item.match.includes(route.page)
-                return (
-                  <li key={item.label}>
-                    <button
-                      className={`nav-item${active ? ' nav-item-active' : ''}`}
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => navigate(item.route)}
-                    >
-                      {item.label}
-                    </button>
+            {NAV_GROUPS.map((g) => (
+              <div key={g.label}>
+                <ul className="nav-group" aria-label={g.label}>
+                  <li className="nav-group-label" aria-hidden="true">
+                    {g.label}
                   </li>
-                )
-              })}
-            </ul>
-            <p className="sidebar-footer">Dati salvati solo su questo computer</p>
+                  {g.items.map((item) => {
+                    const active = item.match.includes(route.page)
+                    return (
+                      <li key={item.label}>
+                        <button
+                          className={`nav-item${active ? ' nav-item-active' : ''}`}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => navigate(item.route)}
+                        >
+                          <Icon name={item.icon} size={18} />
+                          {item.label}
+                          {item.kbd && <kbd className="nav-kbd">{item.kbd}</kbd>}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ))}
+            <div className="sidebar-spacer" />
+            <p className="sidebar-footer small">
+              <Icon name="shield" />
+              <span>Dati salvati solo su questo computer</span>
+            </p>
           </nav>
           <main ref={mainRef} className="content" tabIndex={-1}>
             <Page route={route} />
@@ -109,6 +161,8 @@ function Page({ route }: { route: Route }) {
       return <QuizHomePage />
     case 'quiz-session':
       return <QuizSessionPage key={route.id} id={route.id} />
+    case 'guide':
+      return <GuidePage key={route.section ?? 'top'} section={route.section} />
     case 'settings':
       return <SettingsPage onThemeChange={applyTheme} />
   }

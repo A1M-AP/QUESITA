@@ -9,6 +9,7 @@ files:
   - package.json
 asar: true
 win:
+  icon: resources/icon.png
   target:
     - target: portable
       arch: [x64]

@@ -17,6 +17,7 @@ import {
   useToast
 } from '../components/ui'
 import { useNav } from '../nav'
+import { Icon } from '../components/icons'
 
 type ImportView = Awaited<ReturnType<typeof call<'importGet'>>>
 
@@ -104,13 +105,16 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
     <>
       <PageHeader
         title="Importa domande"
+        icon="upload"
+        tone="teal"
+        help="importazione"
         subtitle="Da file CSV o PDF. Vedrai un’anteprima da controllare e correggere prima di salvare."
       />
 
       <LoadState state={drafts}>
         {(list) =>
           list.length > 0 ? (
-            <Section title="Importazioni da completare">
+            <Section title="Importazioni da completare" icon="clock">
               <ul className="card-list">
                 {list.map((d) => (
                   <li key={d.batch.id}>
@@ -131,7 +135,7 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
         }
       </LoadState>
 
-      <Section title="Nuova importazione">
+      <Section title="Nuova importazione" icon="fileUp">
         <div className="editor">
           <div className="toolbar filters">
             <div>
@@ -215,7 +219,7 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
             </p>
           )}
           <div className="form-actions">
-            <button className="btn btn-primary" disabled={!paniereId || busy} onClick={choose}>
+            <button className="btn btn-primary" disabled={!paniereId || busy} onClick={choose}><Icon name="fileUp" />
               {busy ? 'Lettura del file…' : 'Scegli il file…'}
             </button>
           </div>
@@ -225,7 +229,7 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
       <LoadState state={recent}>
         {(list) =>
           list.length > 0 ? (
-            <Section title="Importazioni recenti">
+            <Section title="Importazioni recenti" icon="history">
               <table className="table">
                 <thead>
                   <tr>
@@ -417,7 +421,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
   if (result && view) {
     return (
       <>
-        <PageHeader title="Importazione completata" subtitle={view.batch.fileName} />
+        <PageHeader title="Importazione completata" subtitle={view.batch.fileName} icon="ok" tone="success" />
         <div className="editor">
           <dl className="kv">
             <dt>Importate</dt>
@@ -434,10 +438,10 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
             arriverà con la prossima milestone.
           </p>
           <div className="form-actions">
-            <button className="btn" onClick={() => nav({ page: 'import' })}>
+            <button className="btn" onClick={() => nav({ page: 'import' })}><Icon name="fileUp" />
               Importa un altro file
             </button>
-            <button className="btn btn-primary" onClick={() => nav({ page: 'paniere', id: view.batch.paniereId })}>
+            <button className="btn btn-primary" onClick={() => nav({ page: 'paniere', id: view.batch.paniereId })}><Icon name="layers" />
               Vai al paniere
             </button>
           </div>
@@ -454,7 +458,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
             title="Importazione chiusa"
             text={view.batch.status === 'committed' ? 'Questa importazione è già stata completata.' : 'Questa importazione è stata annullata.'}
             action={
-              <button className="btn" onClick={() => nav({ page: 'import' })}>
+              <button className="btn" onClick={() => nav({ page: 'import' })}><Icon name="back" />
                 Torna all’importazione
               </button>
             }
@@ -464,6 +468,9 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
             <PageHeader
               crumbs={[{ label: 'Importa', onClick: () => nav({ page: 'import' }) }]}
               title={view.batch.fileName}
+              icon={view.batch.fileKind === 'csv' ? 'csv' : 'file'}
+              tone="teal"
+              help="importazione"
               subtitle={`${view.batch.fileKind.toUpperCase()} → ${view.path.course} › ${view.path.subject} › ${view.path.paniere}`}
               actions={
                 <span className={`save-state save-${saveState}`} role="status" aria-live="polite">
@@ -501,7 +508,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                       presenti non vengono mai sostituite.
                     </p>
                   </div>
-                  <button className="btn" onClick={() => void addSolutions()} disabled={addingSolutions}>
+                  <button className="btn" onClick={() => void addSolutions()} disabled={addingSolutions}><Icon name="fileUp" />
                     {addingSolutions ? 'Lettura in corso…' : 'Aggiungi file delle soluzioni'}
                   </button>
                 </div>
@@ -560,6 +567,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                   for (const { c } of filtered) if (!c.include && !c.issues.some((i) => i.severity === 'error')) change(c.key, { include: true }, false)
                 }}
               >
+                <Icon name="check" />
                 Includi tutte quelle visibili
               </button>
               <button
@@ -568,6 +576,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                   for (const { c } of filtered) if (c.include) change(c.key, { include: false }, false)
                 }}
               >
+                <Icon name="minus" />
                 Escludi tutte quelle visibili
               </button>
             </div>
@@ -584,13 +593,13 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
 
             {pages > 1 && (
               <nav className="pager" aria-label="Pagine dell’anteprima">
-                <button className="btn btn-small" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+                <button className="btn btn-small" disabled={page === 0} onClick={() => setPage((p) => p - 1)}><Icon name="back" />
                   Precedenti
                 </button>
                 <span className="muted">
                   Pagina {page + 1} di {pages}
                 </span>
-                <button className="btn btn-small" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>
+                <button className="btn btn-small" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}><Icon name="next" />
                   Successive
                 </button>
               </nav>
@@ -614,7 +623,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                 )}
               </div>
               <div className="actions">
-                <button className="btn btn-danger-ghost" onClick={() => setConfirmCancel(true)} disabled={committing}>
+                <button className="btn btn-danger-ghost" onClick={() => setConfirmCancel(true)} disabled={committing}><Icon name="close" />
                   Annulla importazione
                 </button>
                 <button
@@ -622,6 +631,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                   disabled={committing || stats.included === 0 || stats.blocking > 0}
                   onClick={commit}
                 >
+                  <Icon name={committing ? 'loading' : 'upload'} className={committing ? 'spin' : undefined} />
                   {committing ? 'Importazione…' : `Importa ${plural(stats.included, 'domanda', 'domande')}`}
                 </button>
               </div>
@@ -669,7 +679,7 @@ function CsvMapping({ view, onApplied }: { view: ImportView; onApplied: (v: Impo
   }
 
   return (
-    <Section title="Colonne del CSV">
+    <Section title="Colonne del CSV" icon="csv">
       <div className="table-scroll">
         <table className="table">
           <thead>
@@ -712,7 +722,7 @@ function CsvMapping({ view, onApplied }: { view: ImportView; onApplied: (v: Impo
         </p>
       )}
       <div className="form-actions">
-        <button className="btn" disabled={!changed} onClick={() => (anyEdited ? setConfirm(true) : void apply())}>
+        <button className="btn" disabled={!changed} onClick={() => (anyEdited ? setConfirm(true) : void apply())}><Icon name="check" />
           Applica la mappatura
         </button>
       </div>
@@ -850,7 +860,7 @@ function CandidateCard({
                   className="btn btn-small btn-ghost"
                   disabled={c.options.length <= 2}
                   onClick={() => set({ options: c.options.filter((_, j) => j !== k) })}
-                >
+                ><Icon name="trash" />
                   Rimuovi
                 </button>
               </li>
@@ -861,7 +871,7 @@ function CandidateCard({
                 className="btn btn-small"
                 disabled={c.options.length >= 26}
                 onClick={() => set({ options: [...c.options, { text: '', isOriginalCorrect: false }] })}
-              >
+              ><Icon name="plus" />
                 Aggiungi opzione
               </button>
             </li>

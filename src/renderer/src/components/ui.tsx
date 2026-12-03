@@ -9,6 +9,8 @@ import {
   type ReactNode
 } from 'react'
 import { errorMessage } from '../api'
+import { Icon, IconBadge, type IconName, type Tone } from './icons'
+import { useNav } from '../nav'
 
 // ---------------------------------------------------------------------------
 // Caricamento dati
@@ -54,8 +56,9 @@ export function LoadState<T>({
   if (state.error) {
     return (
       <div className="banner banner-error" role="alert">
-        <p>{state.error}</p>
-        <button className="btn" onClick={state.reload}>
+        <Icon name="alert" />
+        <p className="banner-text">{state.error}</p>
+        <button className="btn" onClick={state.reload}><Icon name="retry" />
           Riprova
         </button>
       </div>
@@ -63,8 +66,8 @@ export function LoadState<T>({
   }
   if (state.data === null) {
     return (
-      <p className="muted" role="status" aria-live="polite">
-        Caricamento…
+      <p className="muted loading-line" role="status" aria-live="polite">
+        <Icon name="loading" className="spin" /> Caricamento…
       </p>
     )
   }
@@ -84,13 +87,21 @@ export function PageHeader({
   title,
   subtitle,
   crumbs,
-  actions
+  actions,
+  icon,
+  tone = 'accent',
+  help
 }: {
   title: string
   subtitle?: string
   crumbs?: Crumb[]
   actions?: ReactNode
+  icon?: IconName
+  tone?: Tone
+  /** Sezione della guida da aprire con il pulsante "Aiuto". */
+  help?: string
 }) {
+  const nav = useNav()
   return (
     <header className="page-header">
       {crumbs && crumbs.length > 0 && (
@@ -104,27 +115,53 @@ export function PageHeader({
               ) : (
                 c.label
               )}
-              <span aria-hidden="true" className="crumb-sep">
-                ›
-              </span>
+              {i < crumbs.length - 1 && (
+                <span aria-hidden="true" className="crumb-sep">
+                  ›
+                </span>
+              )}
             </span>
           ))}
         </nav>
       )}
       <div className="page-header-row">
-        <div>
-          <h1>{title}</h1>
-          {subtitle && <p className="muted">{subtitle}</p>}
+        <div className="page-title">
+          {icon && <IconBadge name={icon} tone={tone} size={22} />}
+          <div>
+            <h1>{title}</h1>
+            {subtitle && <p className="muted">{subtitle}</p>}
+          </div>
         </div>
-        {actions && <div className="actions">{actions}</div>}
+        {(actions || help) && (
+          <div className="actions">
+            {actions}
+            {help && (
+              <button className="btn btn-ghost help-link" onClick={() => nav({ page: 'guide', section: help })} title="Apri la guida">
+                <Icon name="help" />
+                Aiuto
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   )
 }
 
-export function EmptyState({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
+export function EmptyState({
+  title,
+  text,
+  action,
+  icon = 'inbox'
+}: {
+  title: string
+  text: string
+  action?: ReactNode
+  icon?: IconName
+}) {
   return (
     <div className="empty">
+      <IconBadge name={icon} size={26} />
       <h3>{title}</h3>
       <p className="muted">{text}</p>
       {action}
@@ -132,11 +169,24 @@ export function EmptyState({ title, text, action }: { title: string; text: strin
   )
 }
 
-export function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+export function Section({
+  title,
+  actions,
+  children,
+  icon
+}: {
+  title: string
+  actions?: ReactNode
+  children: ReactNode
+  icon?: IconName
+}) {
   return (
     <section className="section">
       <div className="section-header">
-        <h2>{title}</h2>
+        <h2>
+          {icon && <Icon name={icon} size={18} />}
+          {title}
+        </h2>
         {actions && <div className="actions">{actions}</div>}
       </div>
       {children}
@@ -248,7 +298,7 @@ export function ConfirmDialog({
         </p>
       )}
       <div className="modal-actions">
-        <button className="btn" onClick={onCancel} disabled={busy} autoFocus>
+        <button className="btn" onClick={onCancel} disabled={busy} autoFocus><Icon name="close" />
           Annulla
         </button>
         <button
@@ -266,6 +316,7 @@ export function ConfirmDialog({
             }
           }}
         >
+          <Icon name={busy ? 'loading' : danger ? 'trash' : 'check'} className={busy ? 'spin' : undefined} />
           {busy ? 'Attendere…' : confirmLabel}
         </button>
       </div>
@@ -298,6 +349,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="toasts" role="status" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>
+            <Icon name={t.kind === 'error' ? 'alert' : 'ok'} size={18} />
             {t.text}
           </div>
         ))}

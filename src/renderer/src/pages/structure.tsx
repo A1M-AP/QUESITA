@@ -18,6 +18,7 @@ import {
 } from '../components/ui'
 import { useNav } from '../nav'
 import { QuestionTable } from './questions'
+import { Icon, IconBadge } from '../components/icons'
 
 type Editing<T> = { mode: 'new' } | { mode: 'edit'; item: T } | null
 
@@ -43,9 +44,11 @@ export function CoursesPage() {
     <>
       <PageHeader
         title="Corsi"
+        icon="course"
+        help="primi-passi"
         subtitle="Organizza i tuoi corsi di studio, le materie e i panieri di domande."
         actions={
-          <button className="btn btn-primary" onClick={() => setEditing({ mode: 'new' })}>
+          <button className="btn btn-primary" onClick={() => setEditing({ mode: 'new' })}><Icon name="plus" />
             Nuovo corso
           </button>
         }
@@ -57,7 +60,7 @@ export function CoursesPage() {
               title="Nessun corso"
               text="Inizia creando il tuo corso di laurea o percorso di studio. Poi potrai aggiungere materie e panieri."
               action={
-                <button className="btn btn-primary" onClick={() => setEditing({ mode: 'new' })}>
+                <button className="btn btn-primary" onClick={() => setEditing({ mode: 'new' })}><Icon name="plus" />
                   Crea il primo corso
                 </button>
               }
@@ -67,8 +70,13 @@ export function CoursesPage() {
               {list.map((c) => (
                 <li key={c.id}>
                   <button className="card card-button" onClick={() => nav({ page: 'course', id: c.id })}>
-                    <span className="card-title">{c.name}</span>
-                    {c.description && <span className="muted">{c.description}</span>}
+<span className="card-head">
+                    <IconBadge name="course" tone="accent" />
+                    <span>
+                      <span className="card-title">{c.name}</span>
+                      {c.description && <span className="cell-sub">{c.description}</span>}
+                    </span>
+                  </span>
                   </button>
                 </li>
               ))}
@@ -112,10 +120,11 @@ export function CoursePage({ id }: { id: string }) {
           <PageHeader
             crumbs={[{ label: 'Corsi', onClick: () => nav({ page: 'courses' }) }]}
             title={c.name}
+            icon="course"
             subtitle={c.description || undefined}
             actions={
               <>
-                <button className="btn" onClick={() => setEditCourse(true)}>
+                <button className="btn" onClick={() => setEditCourse(true)}><Icon name="edit" />
                   Modifica
                 </button>
                 <button
@@ -131,7 +140,7 @@ export function CoursePage({ id }: { id: string }) {
                       }
                     })
                   }
-                >
+                ><Icon name="trash" />
                   Elimina
                 </button>
               </>
@@ -139,8 +148,9 @@ export function CoursePage({ id }: { id: string }) {
           />
           <Section
             title="Materie"
+            icon="book"
             actions={
-              <button className="btn btn-primary" onClick={() => setNewSubject(true)}>
+              <button className="btn btn-primary" onClick={() => setNewSubject(true)}><Icon name="plus" />
                 Nuova materia
               </button>
             }
@@ -152,7 +162,7 @@ export function CoursePage({ id }: { id: string }) {
                     title="Nessuna materia"
                     text="Aggiungi le materie (insegnamenti) di questo corso."
                     action={
-                      <button className="btn btn-primary" onClick={() => setNewSubject(true)}>
+                      <button className="btn btn-primary" onClick={() => setNewSubject(true)}><Icon name="plus" />
                         Aggiungi una materia
                       </button>
                     }
@@ -162,8 +172,13 @@ export function CoursePage({ id }: { id: string }) {
                     {list.map((s) => (
                       <li key={s.id}>
                         <button className="card card-button" onClick={() => nav({ page: 'subject', id: s.id })}>
-                          <span className="card-title">{s.name}</span>
-                          {s.description && <span className="muted">{s.description}</span>}
+<span className="card-head">
+                    <IconBadge name="book" tone="teal" />
+                    <span>
+                      <span className="card-title">{s.name}</span>
+                      {s.description && <span className="cell-sub">{s.description}</span>}
+                    </span>
+                  </span>
                         </button>
                       </li>
                     ))}
@@ -254,6 +269,8 @@ export function SubjectPage({ id }: { id: string }) {
       {({ subject: s, course: c }: { subject: Subject; course: Course }) => (
         <>
           <PageHeader
+            icon="book"
+            tone="teal"
             crumbs={[
               { label: 'Corsi', onClick: () => nav({ page: 'courses' }) },
               { label: c.name, onClick: () => nav({ page: 'course', id: c.id }) }
@@ -262,7 +279,7 @@ export function SubjectPage({ id }: { id: string }) {
             subtitle={s.description || undefined}
             actions={
               <>
-                <button className="btn" onClick={() => setEditSubject(true)}>
+                <button className="btn" onClick={() => setEditSubject(true)}><Icon name="edit" />
                   Modifica
                 </button>
                 <button
@@ -278,7 +295,7 @@ export function SubjectPage({ id }: { id: string }) {
                       }
                     })
                   }
-                >
+                ><Icon name="trash" />
                   Elimina
                 </button>
               </>
@@ -287,8 +304,9 @@ export function SubjectPage({ id }: { id: string }) {
 
           <Section
             title="Panieri"
+            icon="layers"
             actions={
-              <button className="btn btn-primary" onClick={() => setNewPaniere(true)}>
+              <button className="btn btn-primary" onClick={() => setNewPaniere(true)}><Icon name="plus" />
                 Nuovo paniere
               </button>
             }
@@ -300,7 +318,7 @@ export function SubjectPage({ id }: { id: string }) {
                     title="Nessun paniere"
                     text="Un paniere raccoglie le domande di una materia. Creane uno per iniziare a inserire domande."
                     action={
-                      <button className="btn btn-primary" onClick={() => setNewPaniere(true)}>
+                      <button className="btn btn-primary" onClick={() => setNewPaniere(true)}><Icon name="plus" />
                         Crea un paniere
                       </button>
                     }
@@ -310,8 +328,13 @@ export function SubjectPage({ id }: { id: string }) {
                     {list.map((p) => (
                       <li key={p.id}>
                         <button className="card card-button" onClick={() => nav({ page: 'paniere', id: p.id })}>
-                          <span className="card-title">{p.name}</span>
-                          <span className="muted">{plural(p.questionCount, 'domanda', 'domande')}</span>
+<span className="card-head">
+                    <IconBadge name="layers" tone="violet" />
+                    <span>
+                      <span className="card-title">{p.name}</span>
+                      <span className="cell-sub">{plural(p.questionCount, 'domanda', 'domande')}</span>
+                    </span>
+                  </span>
                         </button>
                       </li>
                     ))}
@@ -323,8 +346,9 @@ export function SubjectPage({ id }: { id: string }) {
 
           <Section
             title="Esami e appelli"
+            icon="calendar"
             actions={
-              <button className="btn" onClick={() => setEditingExam({ mode: 'new' })}>
+              <button className="btn" onClick={() => setEditingExam({ mode: 'new' })}><Icon name="plus" />
                 Aggiungi esame
               </button>
             }
@@ -352,7 +376,7 @@ export function SubjectPage({ id }: { id: string }) {
                           <td>{formatDate(e.date)}</td>
                           <td className="muted">{e.notes}</td>
                           <td className="row-actions">
-                            <button className="btn btn-small" onClick={() => setEditingExam({ mode: 'edit', item: e })}>
+                            <button className="btn btn-small" onClick={() => setEditingExam({ mode: 'edit', item: e })}><Icon name="edit" />
                               Modifica
                             </button>
                             <button
@@ -368,7 +392,7 @@ export function SubjectPage({ id }: { id: string }) {
                                   }
                                 })
                               }
-                            >
+                            ><Icon name="trash" />
                               Elimina
                             </button>
                           </td>
@@ -452,6 +476,8 @@ export function PanierePage({ id }: { id: string }) {
       {({ paniere: p, subject: s, course: c }: { paniere: Paniere; subject: Subject; course: Course }) => (
         <>
           <PageHeader
+            icon="layers"
+            tone="violet"
             crumbs={[
               { label: 'Corsi', onClick: () => nav({ page: 'courses' }) },
               { label: c.name, onClick: () => nav({ page: 'course', id: c.id }) },
@@ -461,13 +487,13 @@ export function PanierePage({ id }: { id: string }) {
             subtitle={p.description || undefined}
             actions={
               <>
-                <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}>
+                <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}><Icon name="plus" />
                   Nuova domanda
                 </button>
-                <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}>
+                <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}><Icon name="fileUp" />
                   Importa da file
                 </button>
-                <button className="btn" onClick={() => setEditPaniere(true)}>
+                <button className="btn" onClick={() => setEditPaniere(true)}><Icon name="edit" />
                   Modifica
                 </button>
                 <button
@@ -483,7 +509,7 @@ export function PanierePage({ id }: { id: string }) {
                       }
                     })
                   }
-                >
+                ><Icon name="trash" />
                   Elimina
                 </button>
               </>
@@ -512,10 +538,10 @@ export function PanierePage({ id }: { id: string }) {
                     text="Inserisci le domande a mano oppure importale da un file CSV o PDF."
                     action={
                       <div className="actions">
-                        <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}>
+                        <button className="btn btn-primary" onClick={() => nav({ page: 'new-question', paniereId: p.id })}><Icon name="plus" />
                           Aggiungi la prima domanda
                         </button>
-                        <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}>
+                        <button className="btn" onClick={() => nav({ page: 'import', paniereId: p.id })}><Icon name="fileUp" />
                           Importa da file
                         </button>
                       </div>

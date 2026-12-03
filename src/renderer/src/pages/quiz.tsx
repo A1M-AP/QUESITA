@@ -2,7 +2,7 @@
  * Quiz e ripasso: avvio di una sessione, risposta domanda per domanda, risultati e progressi.
  * La correzione usa la risposta originale della fonte; gli avvisi della verifica restano visibili.
  */
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   QUIZ_KIND_LABEL,
   QUIZ_SOURCE_LABEL,
@@ -17,6 +17,7 @@ import { STATE_LABEL } from '../../../core/verification/types'
 import { call, errorMessage } from '../api'
 import { ConfirmDialog, EmptyState, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
+import { Icon, IconBadge } from '../components/icons'
 
 const pct = (n: number, d: number) => (d === 0 ? '—' : n > 0 && n / d < 0.01 ? '<1%' : `${Math.round((n / d) * 100)}%`)
 
@@ -136,7 +137,7 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
             </fieldset>
 
             <div className="actions">
-              <button className="btn btn-primary" disabled={busy || form.kinds.length === 0}>
+              <button className="btn btn-primary" disabled={busy || form.kinds.length === 0}><Icon name="play" />
                 {busy ? 'Preparazione…' : 'Inizia'}
               </button>
             </div>
@@ -164,33 +165,38 @@ export function QuizHomePage() {
 
   return (
     <>
-      <PageHeader title="Quiz e ripasso" subtitle="Esercitati sulle risposte salvate. Funziona anche offline." />
+      <PageHeader title="Quiz e ripasso" subtitle="Esercitati sulle risposte salvate. Funziona anche offline." icon="quiz" tone="violet" help="quiz" />
       <LoadState state={progress}>
         {(p) => (
           <dl className="stats" aria-label="Progressi">
             <div className="stat">
               <dt>Domande per i quiz</dt>
               <dd>{p.eligible}</dd>
+              <IconBadge name="quiz" tone="violet" />
             </div>
             <div className="stat">
               <dt>Affrontate</dt>
               <dd>
                 {p.seen} <span className="muted small">({pct(p.seen, p.eligible)})</span>
               </dd>
+              <IconBadge name="eye" tone="accent" />
             </div>
             <div className="stat">
               <dt>Giuste l’ultima volta</dt>
               <dd>
                 {p.lastCorrect} <span className="muted small">({pct(p.lastCorrect, p.seen)})</span>
               </dd>
+              <IconBadge name="ok" tone="success" />
             </div>
             <div className="stat">
               <dt>Da ripassare</dt>
               <dd>{p.lastWrong}</dd>
+              <IconBadge name="repeat" tone="warn" />
             </div>
             <div className="stat">
               <dt>Sessioni</dt>
               <dd>{p.sessions}</dd>
+              <IconBadge name="history" tone="teal" />
             </div>
           </dl>
         )}
@@ -200,13 +206,13 @@ export function QuizHomePage() {
         {(c) =>
           c.all > 0 && (
             <div className="actions quick-actions">
-              <button className="btn" disabled={c.wrong === 0} onClick={() => void quick('wrong')}>
+              <button className="btn" disabled={c.wrong === 0} onClick={() => void quick('wrong')}><Icon name="repeat" />
                 Ripassa le sbagliate ({c.wrong})
               </button>
-              <button className="btn" disabled={c.review === 0} onClick={() => void quick('review')}>
+              <button className="btn" disabled={c.review === 0} onClick={() => void quick('review')}><Icon name="repeat" />
                 Ripassa quelle da rivedere ({c.review})
               </button>
-              <button className="btn" disabled={c.unseen === 0} onClick={() => void quick('unseen')}>
+              <button className="btn" disabled={c.unseen === 0} onClick={() => void quick('unseen')}><Icon name="target" />
                 Mai affrontate ({c.unseen})
               </button>
             </div>
@@ -214,11 +220,11 @@ export function QuizHomePage() {
         }
       </LoadState>
 
-      <Section title="Nuova sessione">
+      <Section title="Nuova sessione" icon="play">
         <NewSessionForm onCreated={open} />
       </Section>
 
-      <Section title="Sessioni recenti">
+      <Section title="Sessioni recenti" icon="history">
         <LoadState state={sessions}>
           {(list) =>
             list.length === 0 ? (
@@ -260,7 +266,7 @@ export function QuizHomePage() {
       <LoadState state={progress}>
         {(p) =>
           p.byPaniere.length > 0 && (
-            <Section title="Progressi per paniere">
+            <Section title="Progressi per paniere" icon="gauge">
               <table className="table">
                 <thead>
                   <tr>
@@ -319,7 +325,12 @@ function ItemFeedback({ item }: { item: QuizItemView }) {
   if (item.outcome === null && item.referenceAnswer === null) return null
   return (
     <div className={`quiz-feedback${item.outcome ? ` quiz-feedback-${item.outcome}` : ''}`} role="status">
-      {item.outcome && <span className={`tag ${OUTCOME_CLASS[item.outcome]}`}>{OUTCOME_TEXT[item.outcome]}</span>}
+      {item.outcome && (
+        <span className={`tag ${OUTCOME_CLASS[item.outcome]}`}>
+          <Icon name={item.outcome === 'correct' ? 'ok' : item.outcome === 'wrong' ? 'error' : 'skip'} size={13} />
+          {OUTCOME_TEXT[item.outcome]}
+        </span>
+      )}
       {item.kind === 'multiple_choice' && item.expected && (
         <p>
           Risposta indicata dalla fonte: <strong>{item.expected.join(', ')}</strong>
@@ -372,11 +383,23 @@ function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemVi
   }
   const toggle = (l: string) => setSelected((s) => (s.includes(l) ? s.filter((x) => x !== l) : [...s, l]))
 
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const busyRef = useRef(busy)
+  busyRef.current = busy
+
   // Tastiera: una lettera seleziona l'opzione, Invio conferma.
   useEffect(() => {
     if (item.answered || item.kind !== 'multiple_choice') return
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+        if (selectedRef.current.length > 0 && !busyRef.current) {
+          e.preventDefault()
+          void send({ type: 'choice', selected: selectedRef.current })
+        }
+        return
+      }
       const l = e.key.toUpperCase()
       if (l.length === 1 && item.options.some((o) => o.letter === l)) {
         e.preventDefault()
@@ -430,10 +453,10 @@ function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemVi
           <ReferenceWarning item={item} />
           <p>La tua risposta era corretta?</p>
           <div className="actions">
-            <button className="btn btn-primary" disabled={busy} onClick={() => void send({ type: 'open', text, selfAssessment: 'correct' })}>
+            <button className="btn btn-primary" disabled={busy} onClick={() => void send({ type: 'open', text, selfAssessment: 'correct' })}><Icon name="thumbUp" />
               Sì, era giusta
             </button>
-            <button className="btn" disabled={busy} onClick={() => void send({ type: 'open', text, selfAssessment: 'wrong' })}>
+            <button className="btn" disabled={busy} onClick={() => void send({ type: 'open', text, selfAssessment: 'wrong' })}><Icon name="thumbDown" />
               No, era sbagliata
             </button>
           </div>
@@ -445,20 +468,20 @@ function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemVi
       ) : (
         <div className="actions">
           {item.kind === 'multiple_choice' ? (
-            <button className="btn btn-primary" disabled={busy || selected.length === 0} onClick={() => void send({ type: 'choice', selected })}>
+            <button className="btn btn-primary" disabled={busy || selected.length === 0} onClick={() => void send({ type: 'choice', selected })}><Icon name="check" />
               Conferma
             </button>
           ) : (
             !revealed && (
-              <button className="btn btn-primary" onClick={() => setRevealed(true)}>
+              <button className="btn btn-primary" onClick={() => setRevealed(true)}><Icon name="eye" />
                 Mostra la risposta
               </button>
             )
           )}
-          <button className="btn" disabled={busy} onClick={() => void send({ type: 'skip' })}>
+          <button className="btn" disabled={busy} onClick={() => void send({ type: 'skip' })}><Icon name="skip" />
             Salta
           </button>
-          {item.kind === 'multiple_choice' && <span className="muted small">Puoi usare le lettere della tastiera. Possono esserci più opzioni corrette.</span>}
+          {item.kind === 'multiple_choice' && <span className="muted small">Lettere della tastiera per scegliere, Invio per confermare. Possono esserci più opzioni corrette.</span>}
         </div>
       )}
       {item.answered && view.session.feedback === 'end' && !view.session.finishedAt && item.kind === 'multiple_choice' && (
@@ -476,6 +499,11 @@ function Results({ view }: { view: QuizView }) {
   return (
     <>
       <section className="panel quiz-result" aria-label="Risultato">
+        <IconBadge
+          name={graded > 0 && s.correct / graded >= 0.6 ? 'trophy' : 'target'}
+          tone={graded > 0 && s.correct / graded >= 0.6 ? 'success' : 'violet'}
+          size={26}
+        />
         <p className="quiz-score">
           {s.correct} su {s.total}
         </p>
@@ -494,11 +522,11 @@ function Results({ view }: { view: QuizView }) {
                   toast(errorMessage(e), 'error')
                 }
               }}
-            >
+            ><Icon name="repeat" />
               Ripassa le sbagliate
             </button>
           )}
-          <button className="btn" onClick={() => nav({ page: 'quiz' })}>
+          <button className="btn" onClick={() => nav({ page: 'quiz' })}><Icon name="back" />
             Torna ai quiz
           </button>
         </div>
@@ -550,11 +578,13 @@ export function QuizSessionPage({ id }: { id: string }) {
     <>
       <PageHeader
         title={v?.session.title ?? 'Quiz'}
+        icon={v?.session.kind === 'exam' ? 'trophy' : v?.session.kind === 'review' ? 'repeat' : 'quiz'}
+        tone="violet"
         crumbs={[{ label: 'Quiz', onClick: () => nav({ page: 'quiz' }) }]}
         actions={
           v &&
           !v.session.finishedAt && (
-            <button className="btn" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}>
+            <button className="btn" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}><Icon name="flag" />
               Termina
             </button>
           )
@@ -585,15 +615,15 @@ export function QuizSessionPage({ id }: { id: string }) {
               </nav>
               <QuestionCard view={v} item={v.items[current]!} onView={setView} />
               <div className="actions quiz-nav">
-                <button className="btn" disabled={current === 0} onClick={() => setIndex(current - 1)}>
-                  ← Precedente
+                <button className="btn" disabled={current === 0} onClick={() => setIndex(current - 1)}><Icon name="back" />
+                  Precedente
                 </button>
                 {current < v.items.length - 1 ? (
-                  <button className={`btn${v.items[current]!.answered ? ' btn-primary' : ''}`} onClick={() => setIndex(current + 1)}>
-                    Successiva →
+                  <button className={`btn${v.items[current]!.answered ? ' btn-primary' : ''}`} onClick={() => setIndex(current + 1)}><Icon name="next" />
+                    Successiva
                   </button>
                 ) : (
-                  <button className="btn btn-primary" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}>
+                  <button className="btn btn-primary" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}><Icon name="trophy" />
                     Vedi i risultati
                   </button>
                 )}

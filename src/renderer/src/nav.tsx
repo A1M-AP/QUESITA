@@ -16,6 +16,7 @@ export type Route =
   | { page: 'quiz' }
   | { page: 'quiz-session'; id: string }
   | { page: 'settings' }
+  | { page: 'guide'; section?: string }
 
 export const NavContext = createContext<(r: Route) => void>(() => {})
 export const useNav = () => useContext(NavContext)

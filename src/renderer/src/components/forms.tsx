@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { DeleteImpact } from '../../../core/model'
 import { errorMessage, fieldErrors } from '../api'
 import { Field, Modal, plural } from './ui'
+import { Icon } from './icons'
 
 /** Modulo nome + descrizione, usato per corsi, materie e panieri. */
 export function NameDescriptionModal({
@@ -72,10 +73,10 @@ function NameDescriptionForm({
         </p>
       )}
       <div className="modal-actions">
-        <button type="button" className="btn" onClick={onClose} disabled={busy}>
+        <button type="button" className="btn" onClick={onClose} disabled={busy}><Icon name="close" />
           Annulla
         </button>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary" disabled={busy}><Icon name="save" />
           {busy ? 'Salvataggio…' : 'Salva'}
         </button>
       </div>
@@ -149,10 +150,10 @@ function ExamForm({
         </p>
       )}
       <div className="modal-actions">
-        <button type="button" className="btn" onClick={onClose} disabled={busy}>
+        <button type="button" className="btn" onClick={onClose} disabled={busy}><Icon name="close" />
           Annulla
         </button>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary" disabled={busy}><Icon name="save" />
           {busy ? 'Salvataggio…' : 'Salva'}
         </button>
       </div>

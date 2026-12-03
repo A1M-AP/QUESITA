@@ -23,9 +23,10 @@ import { ConfirmDialog, EmptyState, Field, LoadState, Modal, PageHeader, formatD
 import { QuestionTable } from './questions'
 import { estimateText } from './ai'
 import type { AiStatus } from '../../../shared/api'
+import { Icon, IconBadge, type IconName, type Tone } from '../components/icons'
 
 
-const STATE_CLASS: Record<VerificationState, string> = {
+export const STATE_CLASS: Record<VerificationState, string> = {
   none: 'tag-muted',
   pending: 'tag-neutral',
   processing: 'tag-neutral',
@@ -47,9 +48,32 @@ const STATE_HINT: Record<VerificationState, string> = {
   temp_error: 'Un problema temporaneo ha impedito la verifica: verrà ritentata.'
 }
 
+export const STATE_ICON: Record<VerificationState, IconName> = {
+  none: 'minus',
+  pending: 'clock',
+  processing: 'loading',
+  verified: 'ok',
+  partial: 'alert',
+  review: 'warn',
+  unverifiable: 'help',
+  temp_error: 'error'
+}
+
+const STATE_TONE: Record<VerificationState, Tone> = {
+  none: 'muted',
+  pending: 'accent',
+  processing: 'accent',
+  verified: 'success',
+  partial: 'warn',
+  review: 'warn',
+  unverifiable: 'muted',
+  temp_error: 'danger'
+}
+
 export function StateTag({ state }: { state: VerificationState }) {
   return (
     <span className={`tag ${STATE_CLASS[state]}`} title={STATE_HINT[state]}>
+      <Icon name={STATE_ICON[state]} size={13} className={state === 'processing' ? 'spin' : undefined} />
       {STATE_LABEL[state]}
     </span>
   )
@@ -105,14 +129,14 @@ export function VerificationPanel({ question }: { question: Question }) {
             {v.current ? <VerificationBody v={v.current} kind={question.kind} /> : <p className="muted">{STATE_HINT[v.state]}</p>}
 
             <div className="form-actions">
-              <button className="btn" onClick={() => void request()} disabled={busy}>
+              <button className="btn" onClick={() => void request()} disabled={busy}><Icon name="retry" />
                 {busy ? 'In coda…' : 'Verifica di nuovo'}
               </button>
-              <button className="btn btn-primary" onClick={() => setReviewOpen(true)}>
+              <button className="btn btn-primary" onClick={() => setReviewOpen(true)}><Icon name="review" />
                 Revisione manuale
               </button>
               {v.history.length > 1 && (
-                <button className="btn btn-ghost" onClick={() => setShowHistory((s) => !s)} aria-expanded={showHistory}>
+                <button className="btn btn-ghost" onClick={() => setShowHistory((s) => !s)} aria-expanded={showHistory}><Icon name="history" />
                   {showHistory ? 'Nascondi lo storico' : `Storico (${v.history.length})`}
                 </button>
               )}
@@ -331,7 +355,7 @@ function ManualReviewModal({
                 value={s.reference}
                 onChange={(e) => setSource(s.key, { reference: e.target.value })}
               />
-              <button type="button" className="btn btn-small btn-ghost" onClick={() => setSources((l) => l.filter((x) => x.key !== s.key))}>
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setSources((l) => l.filter((x) => x.key !== s.key))}><Icon name="trash" />
                 Rimuovi
               </button>
               <textarea
@@ -347,7 +371,7 @@ function ManualReviewModal({
             type="button"
             className="btn btn-small btn-inline"
             onClick={() => setSources((l) => [...l, { key: Date.now(), kind: 'book', title: '', reference: '', excerpt: '' }])}
-          >
+          ><Icon name="plus" />
             Aggiungi fonte
           </button>
         </fieldset>
@@ -358,10 +382,10 @@ function ManualReviewModal({
           </p>
         )}
         <div className="form-actions">
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}><Icon name="close" />
             Annulla
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy}><Icon name="save" />
             {busy ? 'Salvataggio…' : 'Salva revisione'}
           </button>
         </div>
@@ -430,11 +454,15 @@ export function VerificationPage() {
 
   return (
     <>
-      <PageHeader title="Verifiche" subtitle="Stato della coda di verifica e domande da controllare." />
+      <PageHeader title="Verifiche" subtitle="Stato della coda di verifica e domande da controllare." icon="verify" tone="success" help="verifica" />
 
       <section className="panel queue-panel" aria-label="Stato della coda">
         <div className="queue-status">
-          <div>
+          <IconBadge
+            name={summary.paused ? 'pause' : active > 0 ? 'loading' : 'ok'}
+            tone={summary.paused ? 'warn' : active > 0 ? 'accent' : 'success'}
+          />
+          <div className="queue-text">
             <strong>
               {summary.paused
                 ? 'Coda in pausa'
@@ -462,21 +490,21 @@ export function VerificationPage() {
                   ? setConfirmResume(true)
                   : void act(() => call('verificationSetPaused', !summary.paused), summary.paused ? 'Coda ripresa' : 'Coda in pausa')
               }
-            >
+            ><Icon name={summary.paused ? 'play' : 'pause'} />
               {summary.paused ? 'Riprendi la coda' : 'Metti in pausa'}
             </button>
             {summary.queued > 0 && (
-              <button className="btn btn-danger-ghost" onClick={() => setConfirmCancel(true)}>
+              <button className="btn btn-danger-ghost" onClick={() => setConfirmCancel(true)}><Icon name="close" />
                 Annulla quelle in attesa
               </button>
             )}
             {(ai?.cloudActive || ai?.localActive) && ai.pendingForAi > 0 && ai.pendingToday > 0 && (
-              <button className="btn btn-primary" onClick={() => setConfirmAi(true)}>
+              <button className="btn btn-primary" onClick={() => setConfirmAi(true)}><Icon name="ai" />
                 Verifica con AI ({ai.pendingForAi})
               </button>
             )}
             {summary.failed > 0 && (
-              <button className="btn" onClick={() => void act(() => call('verificationRetryFailed'), 'Nuovo tentativo avviato')}>
+              <button className="btn" onClick={() => void act(() => call('verificationRetryFailed'), 'Nuovo tentativo avviato')}><Icon name="retry" />
                 Riprova gli errori ({summary.failed})
               </button>
             )}
@@ -494,7 +522,7 @@ export function VerificationPage() {
         <EmptyState title="Nessuna domanda" text="Quando aggiungi o importi domande, entrano qui in automatico." />
       ) : (
         <>
-          <dl className="stats">
+          <dl className="stats stats-compact">
             {SHOWN_STATES.map((s) => (
               <div key={s} className={`stat stat-button${state === s ? ' stat-active' : ''}`}>
                 <dt>{STATE_LABEL[s]}</dt>
@@ -503,6 +531,7 @@ export function VerificationPage() {
                     {summary.byState[s] + (s === 'pending' ? summary.byState.processing : 0)}
                   </button>
                 </dd>
+                <IconBadge name={STATE_ICON[s]} tone={STATE_TONE[s]} />
               </div>
             ))}
           </dl>
