@@ -13,6 +13,7 @@ import { VerificationPage } from './pages/verification'
 import { QuizHomePage, QuizSessionPage } from './pages/quiz'
 import { StudyPage } from './pages/study'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
+import { PanieriPage } from './pages/panieri'
 
 interface NavItem {
   label: string
@@ -34,7 +35,8 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: 'Contenuti',
     items: [
-      { label: 'Corsi', icon: 'course', route: { page: 'courses' }, match: ['courses', 'course', 'subject', 'paniere', 'new-question'] },
+      { label: 'Corsi e materie', icon: 'course', route: { page: 'courses' }, match: ['courses', 'course', 'subject'] },
+      { label: 'Panieri', icon: 'layers', route: { page: 'panieri' }, match: ['panieri', 'paniere', 'new-question'] },
       { label: 'Domande', icon: 'question', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
       { label: 'Importa', icon: 'upload', route: { page: 'import' }, match: ['import', 'import-review'] },
       { label: 'Verifiche', icon: 'verify', route: { page: 'verification' }, match: ['verification'] }
@@ -49,20 +51,60 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   }
 ]
 
-function applyTheme(theme: AppSettings['theme']) {
+type Theme = AppSettings['theme']
+let currentTheme: Theme = 'system'
+const themeListeners = new Set<(t: Theme) => void>()
+
+function applyTheme(theme: Theme) {
+  currentTheme = theme
   if (theme === 'system') document.documentElement.removeAttribute('data-theme')
   else document.documentElement.setAttribute('data-theme', theme)
+  for (const l of themeListeners) l(theme)
 }
+
+const prefersDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+/** Il tema mostrato in questo momento è scuro (anche se segue il sistema). */
+const looksDark = (t: Theme) => t === 'dark' || t === 'contrast' || (t === 'system' && prefersDark())
+
+const THEME_LABEL: Record<Theme, string> = { system: 'come il sistema', light: 'chiaro', dark: 'scuro', contrast: 'alto contrasto' }
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<Theme>(currentTheme)
+  useEffect(() => {
+    themeListeners.add(setTheme)
+    return () => void themeListeners.delete(setTheme)
+  }, [])
+  const dark = looksDark(theme)
+  const next: Theme = dark ? 'light' : 'dark'
+  return (
+    <button
+      className="btn btn-ghost btn-icon topbar-btn"
+      title={`Tema ${THEME_LABEL[theme]}: passa al tema ${THEME_LABEL[next]}`}
+      aria-label={`Passa al tema ${THEME_LABEL[next]}`}
+      onClick={() => {
+        applyTheme(next)
+        void call('updateSettings', { theme: next }).catch(() => {})
+      }}
+    >
+      <Icon name={dark ? 'sun' : 'moon'} size={18} />
+    </button>
+  )
+}
+
+const sameRoute = (a: Route, b: Route) => JSON.stringify(a) === JSON.stringify(b)
 
 export function App() {
   const [route, setRoute] = useState<Route>({ page: 'dashboard' })
+  const [history, setHistory] = useState<Route[]>([])
   const mainRef = useRef<HTMLElement>(null)
+  const routeRef = useRef(route)
+  routeRef.current = route
 
   useEffect(() => {
     call('getSettings').then((s) => applyTheme(s.theme), () => {})
   }, [])
 
-  const navigate = useCallback((r: Route) => {
+  const show = useCallback((r: Route) => {
     setRoute(r)
     // Porta il focus sul contenuto, utile con tastiera e lettori di schermo.
     requestAnimationFrame(() => {
@@ -70,6 +112,55 @@ export function App() {
       mainRef.current?.focus()
     })
   }, [])
+
+  const navigate = useCallback(
+    (r: Route) => {
+      const from = routeRef.current
+      if (sameRoute(from, r)) return
+      // Le sessioni di quiz concluse e le pagine di modifica non tornano nella cronologia due volte di fila.
+      setHistory((h) => [...h.slice(-49), from])
+      show(r)
+    },
+    [show]
+  )
+
+  const goBack = useCallback(() => {
+    setHistory((h) => {
+      if (h.length === 0) return h
+      show(h[h.length - 1]!)
+      return h.slice(0, -1)
+    })
+  }, [show])
+
+  // Indietro con Alt+Freccia sinistra o con il tasto "indietro" del mouse.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault()
+        goBack()
+      }
+    }
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault()
+        goBack()
+      }
+    }
+    // File trascinati fuori da una zona apposita: non devono aprirsi nella finestra.
+    const stop = (e: DragEvent) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    window.addEventListener('dragover', stop)
+    window.addEventListener('drop', stop)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+      window.removeEventListener('dragover', stop)
+      window.removeEventListener('drop', stop)
+    }
+  }, [goBack])
 
   // F1 apre la guida da qualunque pagina.
   useEffect(() => {
@@ -124,9 +215,24 @@ export function App() {
               <span>Dati salvati solo su questo computer</span>
             </p>
           </nav>
-          <main ref={mainRef} className="content" tabIndex={-1}>
-            <Page route={route} />
-          </main>
+          <div className="main-col">
+            <header className="topbar">
+              <button
+                className="btn btn-ghost topbar-btn"
+                disabled={history.length === 0}
+                onClick={goBack}
+                title="Torna alla pagina precedente (Alt+←)"
+              >
+                <Icon name="back" size={18} />
+                Indietro
+              </button>
+              <span className="topbar-spacer" />
+              <ThemeToggle />
+            </header>
+            <main ref={mainRef} className="content" tabIndex={-1}>
+              <Page route={route} />
+            </main>
+          </div>
         </div>
       </ToastProvider>
     </NavContext.Provider>
@@ -145,6 +251,8 @@ function Page({ route }: { route: Route }) {
       return <SubjectPage key={route.id} id={route.id} />
     case 'paniere':
       return <PanierePage key={route.id} id={route.id} />
+    case 'panieri':
+      return <PanieriPage key={route.subjectId ?? 'all'} subjectId={route.subjectId} />
     case 'questions':
       return <QuestionsPage />
     case 'question':
@@ -168,6 +276,6 @@ function Page({ route }: { route: Route }) {
     case 'guide':
       return <GuidePage key={route.section ?? 'top'} section={route.section} />
     case 'settings':
-      return <SettingsPage onThemeChange={applyTheme} />
+      return <SettingsPage key={currentTheme} onThemeChange={applyTheme} />
   }
 }

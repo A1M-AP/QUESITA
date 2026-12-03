@@ -303,49 +303,38 @@ export function SubjectPage({ id }: { id: string }) {
             }
           />
 
-          <Section
-            title="Panieri"
-            icon="layers"
-            actions={
-              <button className="btn btn-primary" onClick={() => setNewPaniere(true)}><Icon name="plus" />
-                Nuovo paniere
-              </button>
-            }
-          >
-            <LoadState state={panieri}>
-              {(list) =>
-                list.length === 0 ? (
-                  <EmptyState
-                    title="Nessun paniere"
-                    text="Un paniere raccoglie le domande di una materia. Creane uno per iniziare a inserire domande."
-                    action={
-                      <button className="btn btn-primary" onClick={() => setNewPaniere(true)}><Icon name="plus" />
-                        Crea un paniere
-                      </button>
-                    }
-                  />
-                ) : (
-                  <ul className="card-list">
-                    {list.map((p) => (
-                      <li key={p.id}>
-                        <button className="card card-button" onClick={() => nav({ page: 'paniere', id: p.id })}>
-<span className="card-head">
-                    <IconBadge name="layers" tone="violet" />
-                    <span>
-                      <span className="card-title">{p.name}</span>
-                      <span className="cell-sub">{plural(p.questionCount, 'domanda', 'domande')}</span>
-                    </span>
-                  </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              }
-            </LoadState>
-          </Section>
-
           <LessonsSection subjectId={s.id} />
+
+          <LoadState state={panieri}>
+            {(list) => (
+              <div className="panel linkbox">
+                <IconBadge name="layers" tone="violet" />
+                <div>
+                  <strong>Panieri di questa materia</strong>
+                  <p className="muted small">
+                    {list.length === 0
+                      ? 'Nessun paniere ancora. I panieri hanno una sezione dedicata.'
+                      : `${plural(list.length, 'paniere', 'panieri')} con ${plural(
+                          list.reduce((n, p) => n + p.questionCount, 0),
+                          'domanda',
+                          'domande'
+                        )}: li trovi nella sezione Panieri.`}
+                  </p>
+                </div>
+                <div className="actions">
+                  <button className="btn" onClick={() => nav({ page: 'panieri', subjectId: s.id })}>
+                    <Icon name="layers" />
+                    Vai ai panieri
+                  </button>
+                  <button className="btn btn-primary" onClick={() => setNewPaniere(true)}>
+                    <Icon name="plus" />
+                    Nuovo paniere
+                  </button>
+                </div>
+              </div>
+            )}
+          </LoadState>
+
 
           <Section
             title="Esami e appelli"
@@ -482,9 +471,8 @@ export function PanierePage({ id }: { id: string }) {
             icon="layers"
             tone="violet"
             crumbs={[
-              { label: 'Corsi', onClick: () => nav({ page: 'courses' }) },
-              { label: c.name, onClick: () => nav({ page: 'course', id: c.id }) },
-              { label: s.name, onClick: () => nav({ page: 'subject', id: s.id }) }
+              { label: 'Panieri', onClick: () => nav({ page: 'panieri' }) },
+              { label: `${c.name} › ${s.name}`, onClick: () => nav({ page: 'panieri', subjectId: s.id }) }
             ]}
             title={p.name}
             subtitle={p.description || undefined}

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { searchSettings } from './search/service'
 
-export const THEMES = ['system', 'light', 'dark'] as const
+export const THEMES = ['system', 'light', 'dark', 'contrast'] as const
 
 export const AI_MODES = ['off', 'local', 'cloud', 'combined'] as const
 export type AiMode = (typeof AI_MODES)[number]

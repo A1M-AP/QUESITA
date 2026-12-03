@@ -6,6 +6,7 @@ export type Route =
   | { page: 'course'; id: string }
   | { page: 'subject'; id: string }
   | { page: 'paniere'; id: string }
+  | { page: 'panieri'; subjectId?: string }
   | { page: 'questions' }
   | { page: 'question'; id: string }
   | { page: 'edit-question'; id: string }

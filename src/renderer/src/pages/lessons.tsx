@@ -3,9 +3,9 @@
  */
 import { useState, type FormEvent } from 'react'
 import type { Lesson, LessonFile } from '../../../core/lessons/service'
-import { call, errorMessage, fieldErrors } from '../api'
+import { call, errorMessage, fieldErrors, startFileDrag } from '../api'
 import { Icon, IconBadge, type IconName } from '../components/icons'
-import { ConfirmDialog, EmptyState, Field, LoadState, Modal, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
+import { ConfirmDialog, EmptyState, Field, LoadState, Modal, Section, formatDateTime, plural, useFileDrop, useLoad, useToast } from '../components/ui'
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -105,7 +105,15 @@ function FileRow({ f, onChanged }: { f: LessonFile; onChanged: (l: Lesson) => vo
   const toast = useToast()
   const [confirm, setConfirm] = useState(false)
   return (
-    <li className="file-row">
+    <li
+      className="file-row"
+      draggable
+      title="Trascina il file fuori da QUESITA per copiarlo in una cartella o in un’altra app"
+      onDragStart={(e) => {
+        e.preventDefault()
+        startFileDrag(f.id)
+      }}
+    >
       <span className="file-icon">
         <Icon name={fileIcon(f.name)} size={18} />
       </span>
@@ -156,6 +164,19 @@ function LessonCard({ lesson, index, count, reload }: { lesson: Lesson; index: n
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const total = lesson.files.reduce((n, f) => n + f.sizeBytes, 0)
+  const drop = useFileDrop(async (paths) => {
+    setBusy(true)
+    try {
+      await call('lessonAddPaths', lesson.id, paths)
+      toast(paths.length === 1 ? 'File aggiunto' : `${paths.length} file aggiunti`)
+      setOpen(true)
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+      reload()
+    }
+  })
   const run = async (fn: () => Promise<unknown>) => {
     try {
       await fn()
@@ -165,7 +186,12 @@ function LessonCard({ lesson, index, count, reload }: { lesson: Lesson; index: n
     }
   }
   return (
-    <li className="lesson card">
+    <li className={`lesson card${drop.over ? ' drop-over' : ''}`} {...drop.props}>
+      {drop.over && (
+        <div className="drop-hint" aria-hidden="true">
+          <Icon name="paperclip" /> Rilascia per aggiungere a “{lesson.title}”
+        </div>
+      )}
       <div className="lesson-head">
         <button className="lesson-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <Icon name={open ? 'down' : 'next'} />
@@ -219,13 +245,18 @@ function LessonCard({ lesson, index, count, reload }: { lesson: Lesson; index: n
         <div className="lesson-body">
           {lesson.notes && <p className="prewrap lesson-notes">{lesson.notes}</p>}
           {lesson.files.length === 0 ? (
-            <p className="muted small">Nessun file. Puoi aggiungere PDF, slide, documenti, immagini, audio, video o qualsiasi altro file.</p>
+            <p className="muted small">
+              Nessun file. Trascinali qui o usa “Aggiungi file”: PDF, slide, documenti, immagini, audio, video o qualsiasi altro file.
+            </p>
           ) : (
             <ul className="file-list">
               {lesson.files.map((f) => (
                 <FileRow key={f.id} f={f} onChanged={() => reload()} />
               ))}
             </ul>
+          )}
+          {lesson.files.length > 0 && (
+            <p className="muted small">Puoi trascinare altri file sulla lezione, o trascinare un file fuori per copiarlo dove vuoi.</p>
           )}
         </div>
       )}

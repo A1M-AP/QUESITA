@@ -102,7 +102,8 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                 [
                   ['system', 'Come il sistema'],
                   ['light', 'Chiaro'],
-                  ['dark', 'Scuro']
+                  ['dark', 'Scuro'],
+                  ['contrast', 'Alto contrasto']
                 ] as const
               ).map(([value, label]) => (
                 <label key={value} className={`chip${s.theme === value ? ' chip-active' : ''}`}>

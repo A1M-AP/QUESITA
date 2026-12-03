@@ -10,10 +10,11 @@ import { Icon } from '../components/icons'
 import { EmptyState, LoadState, PageHeader, plural, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
 
-const RATES = [1, 1.25, 1.5, 1.75, 2]
+const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
 /** Testo letto ad alta voce: domanda e risposta esatta. */
-function speechText(i: StudyItem, n: number): string {
+function speechText(i: StudyItem, n: number, lang = 'it-IT'): string {
+  const [q, a] = WORDS[lang.slice(0, 2)] ?? WORDS.it!
   const answer =
     i.kind === 'multiple_choice'
       ? i.options
@@ -21,12 +22,73 @@ function speechText(i: StudyItem, n: number): string {
           .map((o) => `${o.letter}: ${o.text}`)
           .join('. ')
       : i.referenceAnswer
-  return `Domanda ${n}. ${i.text}. Risposta: ${answer}.`
+  return `${q} ${n}. ${i.text}. ${a}: ${answer}.`
 }
 
-function italianVoice(): SpeechSynthesisVoice | null {
-  const voices = typeof speechSynthesis === 'undefined' ? [] : speechSynthesis.getVoices()
-  return voices.find((v) => v.lang.toLowerCase().startsWith('it')) ?? null
+/** Lingue proposte per la lettura ad alta voce (si usano le voci installate in Windows). */
+const LANGUAGES: Array<[string, string]> = [
+  ['it-IT', 'Italiano'],
+  ['en-US', 'Inglese (USA)'],
+  ['en-GB', 'Inglese (Regno Unito)'],
+  ['fr-FR', 'Francese'],
+  ['de-DE', 'Tedesco'],
+  ['es-ES', 'Spagnolo'],
+  ['pt-PT', 'Portoghese'],
+  ['ro-RO', 'Rumeno']
+]
+const PREF_KEY = 'quesita.tts'
+
+function loadPrefs(): { lang: string; voice: string; rate: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') as { lang?: unknown; voice?: unknown; rate?: unknown }
+    return {
+      lang: typeof v.lang === 'string' ? v.lang : 'it-IT',
+      voice: typeof v.voice === 'string' ? v.voice : '',
+      rate: typeof v.rate === 'number' && RATES.includes(v.rate) ? v.rate : 1
+    }
+  } catch {
+    return { lang: 'it-IT', voice: '', rate: 1 }
+  }
+}
+
+function savePrefs(p: { lang: string; voice: string; rate: number }): void {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(p))
+  } catch {
+    // Preferenza solo di comodità: se non si salva si usa quella predefinita.
+  }
+}
+
+/** Voci installate per la lingua scelta (prima quelle esattamente della lingua, poi della stessa famiglia). */
+function voicesFor(lang: string, all: SpeechSynthesisVoice[]): SpeechSynthesisVoice[] {
+  const l = lang.toLowerCase()
+  const base = l.slice(0, 2)
+  const exact = all.filter((v) => v.lang.toLowerCase().replace('_', '-') === l)
+  const family = all.filter((v) => v.lang.toLowerCase().startsWith(base) && !exact.includes(v))
+  return [...exact, ...family]
+}
+
+function useVoices(): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => (typeof speechSynthesis === 'undefined' ? [] : speechSynthesis.getVoices()))
+  useEffect(() => {
+    if (typeof speechSynthesis === 'undefined') return
+    const update = () => setVoices(speechSynthesis.getVoices())
+    update()
+    speechSynthesis.addEventListener('voiceschanged', update)
+    return () => speechSynthesis.removeEventListener('voiceschanged', update)
+  }, [])
+  return voices
+}
+
+/** Parole introduttive nella lingua della voce, così la lettura non mescola le lingue. */
+const WORDS: Record<string, [string, string]> = {
+  it: ['Domanda', 'Risposta'],
+  en: ['Question', 'Answer'],
+  fr: ['Question', 'Réponse'],
+  de: ['Frage', 'Antwort'],
+  es: ['Pregunta', 'Respuesta'],
+  pt: ['Pergunta', 'Resposta'],
+  ro: ['Întrebarea', 'Răspuns']
 }
 
 export function StudyPage({ paniereId, source: initialSource }: { paniereId?: string; source?: QuizSource }) {
@@ -39,7 +101,16 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
   const [keyword, setKeyword] = useState('')
   const [hideAnswers, setHideAnswers] = useState(false)
   const [shown, setShown] = useState<Set<string>>(new Set())
-  const [rate, setRate] = useState(1)
+  const [prefs, setPrefs] = useState(loadPrefs)
+  const rate = prefs.rate
+  const setPref = (patch: Partial<typeof prefs>) =>
+    setPrefs((p) => {
+      const next = { ...p, ...patch }
+      savePrefs(next)
+      return next
+    })
+  const voices = useVoices()
+  const langVoices = useMemo(() => voicesFor(prefs.lang, voices), [prefs.lang, voices])
   const [speaking, setSpeaking] = useState<number | null>(null)
   const [marks, setMarks] = useState<Record<string, boolean>>({})
   const stopRef = useRef(false)
@@ -67,7 +138,7 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
     if (!ttsAvailable) return
     stopRef.current = false
     speechSynthesis.cancel()
-    const voice = italianVoice()
+    const voice = langVoices.find((v) => v.voiceURI === prefs.voice) ?? langVoices[0] ?? null
     const next = (n: number) => {
       if (stopRef.current || n >= items.length) {
         setSpeaking(null)
@@ -75,8 +146,8 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
       }
       setSpeaking(n)
       document.getElementById(`study-${items[n]!.questionId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      const u = new SpeechSynthesisUtterance(speechText(items[n]!, n + 1))
-      u.lang = 'it-IT'
+      const u = new SpeechSynthesisUtterance(speechText(items[n]!, n + 1, prefs.lang))
+      u.lang = prefs.lang
       if (voice) u.voice = voice
       u.rate = rate
       u.onend = () => next(n + 1)
@@ -198,10 +269,40 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
                         Ferma ({speaking + 1}/{items.length})
                       </button>
                     )}
+                    <label htmlFor="study-lang" className="muted small">
+                      Lingua
+                    </label>
+                    <select
+                      id="study-lang"
+                      value={prefs.lang}
+                      onChange={(e) => setPref({ lang: e.target.value, voice: '' })}
+                      disabled={speaking !== null}
+                    >
+                      {LANGUAGES.map(([v, l]) => (
+                        <option key={v} value={v}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                    {langVoices.length > 1 && (
+                      <>
+                        <label htmlFor="study-voice" className="sr-only">
+                          Voce
+                        </label>
+                        <select id="study-voice" value={prefs.voice} onChange={(e) => setPref({ voice: e.target.value })} disabled={speaking !== null}>
+                          <option value="">Voce predefinita</option>
+                          {langVoices.map((v) => (
+                            <option key={v.voiceURI} value={v.voiceURI}>
+                              {v.name}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
                     <label htmlFor="study-rate" className="muted small">
                       Velocità
                     </label>
-                    <select id="study-rate" value={rate} onChange={(e) => setRate(Number(e.target.value))} disabled={speaking !== null}>
+                    <select id="study-rate" value={rate} onChange={(e) => setPref({ rate: Number(e.target.value) })} disabled={speaking !== null}>
                       {RATES.map((r) => (
                         <option key={r} value={r}>
                           {r}×
@@ -213,6 +314,12 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
                   <span className="muted small">La lettura ad alta voce non è disponibile su questo computer.</span>
                 )}
               </div>
+              {ttsAvailable && voices.length > 0 && langVoices.length === 0 && (
+                <p className="banner banner-info small no-print">
+                  Nessuna voce installata per questa lingua: Windows userà la voce predefinita, con pronuncia non corretta. Puoi aggiungere
+                  voci da Impostazioni di Windows › Ora e lingua › Voce.
+                </p>
+              )}
 
               <LoadState state={list}>
                 {(r) =>

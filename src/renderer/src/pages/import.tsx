@@ -13,6 +13,7 @@ import {
   Section,
   formatDateTime,
   plural,
+  useFileDrop,
   useLoad,
   useToast
 } from '../components/ui'
@@ -85,11 +86,12 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
   const subjects = useLoad(async () => (courseId ? call('listSubjects', courseId) : []), [courseId])
   const panieri = useLoad(async () => (subjectId ? call('listPanieri', subjectId) : []), [subjectId])
 
-  const choose = async () => {
+  const drop = useFileDrop((paths) => void choose(paths[0]), !!paniereId && !busy)
+  const choose = async (path?: string) => {
     setBusy(true)
     setError(null)
     try {
-      const view = await call('importChooseFile', paniereId, archive)
+      const view = path ? await call('importFromPath', paniereId, path, archive) : await call('importChooseFile', paniereId, archive)
       if (view) {
         toast('File letto: controlla l’anteprima')
         nav({ page: 'import-review', batchId: view.batch.id })
@@ -218,8 +220,16 @@ export function ImportPage({ paniereId: initialPaniere }: { paniereId?: string }
               {error}
             </p>
           )}
-          <div className="form-actions">
-            <button className="btn btn-primary" disabled={!paniereId || busy} onClick={choose}><Icon name="fileUp" />
+          <div className={`dropzone${drop.over ? ' drop-over' : ''}${!paniereId ? ' dropzone-off' : ''}`} {...drop.props}>
+            <Icon name="fileUp" size={28} />
+            <p>
+              {!paniereId
+                ? 'Scegli prima il paniere di destinazione, poi trascina qui il file.'
+                : drop.over
+                  ? 'Rilascia il file per leggerlo'
+                  : 'Trascina qui un file PDF o CSV, oppure'}
+            </p>
+            <button className="btn btn-primary" disabled={!paniereId || busy} onClick={() => void choose()}><Icon name="fileUp" />
               {busy ? 'Lettura del file…' : 'Scegli il file…'}
             </button>
           </div>

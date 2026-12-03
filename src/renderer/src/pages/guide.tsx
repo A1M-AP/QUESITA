@@ -53,12 +53,14 @@ const SECTIONS: GuideSection[] = [
           </li>
           <li>
             <div>
-              <strong>Aggiungi una materia</strong> dentro il corso. Nella materia puoi segnare anche le date degli esami.
+              <strong>Aggiungi una materia</strong> dentro il corso. Nella materia trovi le <strong>lezioni</strong> (con i file che
+              vuoi) e le date degli esami.
             </div>
           </li>
           <li>
             <div>
-              <strong>Crea un paniere</strong>: è la raccolta di domande su cui ti eserciterai.
+              <strong>Crea un paniere</strong>: è la raccolta di domande su cui ti eserciterai. I panieri hanno una sezione tutta loro
+              nel menu. <Go to={{ page: 'panieri' }}>Vai ai panieri</Go>
             </div>
           </li>
           <li>
@@ -73,7 +75,21 @@ const SECTIONS: GuideSection[] = [
             </div>
           </li>
         </ol>
-        <Tip>Tutti i dati restano su questo computer. Internet serve solo se attivi un’AI cloud.</Tip>
+        <Tip>Tutti i dati restano su questo computer. Internet serve solo se attivi un’AI cloud o la ricerca fonti.</Tip>
+        <h3>Muoversi e personalizzare</h3>
+        <ul>
+          <li>
+            <strong>Indietro</strong>, in alto a sinistra, torna alla pagina precedente (anche con Alt+← o il tasto “indietro” del mouse).
+          </li>
+          <li>
+            L’icona <strong>sole/luna</strong> in alto a destra passa dal tema chiaro a quello scuro. In Impostazioni › Aspetto c’è anche
+            il tema ad <strong>alto contrasto</strong>.
+          </li>
+          <li>
+            Puoi <strong>trascinare i file</strong>: un PDF o CSV nella pagina Importa, qualsiasi file su una lezione. Trascinando un file
+            di una lezione fuori dalla finestra lo copi in una cartella o in un’altra app.
+          </li>
+        </ul>
       </>
     )
   },
@@ -200,8 +216,131 @@ const SECTIONS: GuideSection[] = [
         </ul>
         <Tip warn>Un esito dell’AI senza fonti è al massimo “verifica parziale”: controlla sempre le risposte importanti.</Tip>
         <p>
+          <Go to={{ page: 'guide', section: 'ai-cloud' }}>Come impostare l’AI cloud</Go> ·{' '}
+          <Go to={{ page: 'guide', section: 'ai-locale' }}>Come impostare l’AI locale</Go> ·{' '}
           <Go to={{ page: 'settings' }}>Apri le impostazioni AI</Go>
         </p>
+      </>
+    )
+  },
+  {
+    id: 'ai-cloud',
+    title: 'Impostare l’AI cloud passo per passo',
+    icon: 'key',
+    tone: 'accent',
+    body: (
+      <>
+        <p>
+          L’AI cloud usa un servizio su Internet con una <strong>chiave API</strong>: una “password” personale che il servizio ti dà e
+          che QUESITA usa per chiamarlo a tuo nome. La chiave si crea sul sito del servizio; i servizi con piano gratuito hanno limiti
+          di richieste, quelli a pagamento chiedono di caricare un credito.
+        </p>
+        <h3>1. Crea la chiave sul sito del servizio</h3>
+        <ul>
+          <li>
+            <strong>Google Gemini</strong> (piano gratuito): accedi con un account Google ad AI Studio (aistudio.google.com), apri “Get
+            API key” e crea una chiave. Nel piano gratuito Google può usare i contenuti inviati per migliorare i propri servizi.
+          </li>
+          <li>
+            <strong>Groq</strong> (piano gratuito): registrati su console.groq.com, apri “API Keys” e crea una chiave.
+          </li>
+          <li>
+            <strong>OpenRouter</strong> (molti modelli, alcuni gratuiti): registrati su openrouter.ai, apri “Keys” e crea una chiave.
+            I modelli gratuiti hanno il nome che termina con “:free”.
+          </li>
+          <li>
+            <strong>Anthropic (Claude)</strong> (a pagamento): registrati su console.anthropic.com, carica un credito in “Billing” e
+            crea una chiave in “API Keys”.
+          </li>
+          <li>
+            <strong>Altri servizi compatibili</strong> (ad esempio OpenAI o Mistral): crea la chiave nel loro pannello e usa il tipo
+            “API compatibile Chat Completions” con l’indirizzo indicato dal servizio (per OpenAI <code>https://api.openai.com/v1</code>,
+            per Mistral <code>https://api.mistral.ai/v1</code>).
+          </li>
+        </ul>
+        <Tip>
+          Copia la chiave appena creata: molti servizi la mostrano una volta sola. Non condividerla e non incollarla in documenti o
+          chat.
+        </Tip>
+        <h3>2. Aggiungi il servizio in QUESITA</h3>
+        <ol>
+          <li>
+            Apri <Go to={{ page: 'settings' }}>Impostazioni</Go> › Intelligenza artificiale.
+          </li>
+          <li>
+            Per Gemini, Groq e OpenRouter premi <strong>Aggiungi</strong> nel riquadro “Servizi AI cloud con piano gratuito”: indirizzo
+            e tipo sono già compilati (per OpenRouter scrivi il nome del modello). Per gli altri usa <strong>Aggiungi provider</strong>.
+          </li>
+          <li>
+            Sulla scheda del provider premi <strong>Inserisci la chiave</strong> e incollala. Viene cifrata da Windows; poi vedrai solo
+            gli ultimi caratteri.
+          </li>
+          <li>
+            Premi <strong>Leggi cosa viene inviato e acconsenti</strong>: senza consenso non parte nulla.
+          </li>
+          <li>
+            Premi <strong>Prova la connessione</strong>. Se fallisce, il messaggio dice il motivo (chiave rifiutata, modello non
+            trovato, limite raggiunto…).
+          </li>
+          <li>
+            In alto scegli la modalità <strong>AI cloud</strong> (oppure <strong>AI locale, poi cloud</strong>).
+          </li>
+          <li>
+            Nella pagina <Go to={{ page: 'verification' }}>Verifiche</Go> usa <strong>Verifica con AI</strong>: prima di partire vedi
+            quante richieste servono e, se hai indicato i prezzi, la stima dei costi.
+          </li>
+        </ol>
+        <Tip warn>
+          Limiti, modelli e condizioni li decide il fornitore e possono cambiare. Se un modello non esiste più, cambia il nome del
+          modello con “Modifica” e prova di nuovo. Imposta un limite di richieste al giorno basso finché non conosci i costi.
+        </Tip>
+      </>
+    )
+  },
+  {
+    id: 'ai-locale',
+    title: 'Impostare l’AI locale (senza Internet)',
+    icon: 'cpu',
+    tone: 'teal',
+    body: (
+      <>
+        <p>
+          L’AI locale gira sul tuo computer: i dati non escono dal PC, non servono chiavi e non ci sono costi. Serve un programma
+          gratuito che esegue i modelli; è più lenta del cloud, soprattutto senza una scheda grafica dedicata, e i modelli occupano
+          diversi GB su disco.
+        </p>
+        <h3>Con Ollama</h3>
+        <ol>
+          <li>Scarica e installa Ollama dal sito ufficiale (ollama.com). Si avvia da solo e resta nell’area di notifica.</li>
+          <li>
+            Apri il Prompt dei comandi e scarica un modello, ad esempio uno piccolo: <code>ollama pull llama3.2</code>. Con più memoria
+            puoi scegliere modelli più grandi e più precisi dall’elenco sul sito.
+          </li>
+          <li>Lascia Ollama avviato.</li>
+        </ol>
+        <h3>Con LM Studio</h3>
+        <ol>
+          <li>Scarica e installa LM Studio (lmstudio.ai).</li>
+          <li>Cerca e scarica un modello dalla sezione di ricerca dei modelli.</li>
+          <li>Nella sezione per sviluppatori avvia il server locale (porta 1234) con il modello caricato.</li>
+        </ol>
+        <h3>Collegalo a QUESITA</h3>
+        <ol>
+          <li>
+            In <Go to={{ page: 'settings' }}>Impostazioni</Go> › Intelligenza artificiale premi <strong>Cerca AI locale</strong>.
+          </li>
+          <li>
+            Accanto al servizio trovato premi <strong>Aggiungi</strong> e scegli il modello. Non servono chiave né consenso: i dati restano
+            sul computer.
+          </li>
+          <li>
+            Premi <strong>Prova la connessione</strong>, poi scegli la modalità <strong>AI locale</strong> (oppure <strong>AI locale, poi
+            cloud</strong>).
+          </li>
+        </ol>
+        <Tip>
+          Con la <strong>Modalità offline</strong> attiva QUESITA non fa richieste verso Internet, ma l’AI locale continua a funzionare.
+        </Tip>
       </>
     )
   },
@@ -298,6 +437,8 @@ const SECTIONS: GuideSection[] = [
       <div className="guide-legend">
         <kbd>F1</kbd>
         <span>Apre questa guida da qualunque pagina</span>
+        <kbd>Alt+←</kbd>
+        <span>Torna alla pagina precedente</span>
         <kbd>Tab</kbd>
         <span>Passa al controllo successivo (Maiusc+Tab per tornare indietro)</span>
         <kbd>A</kbd>

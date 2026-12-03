@@ -1,5 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron'
-import { basename, dirname, join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, shell } from 'electron'
+import { basename, dirname, extname, isAbsolute, join } from 'node:path'
+import { DRAG_ICON_DATA_URL } from './dragIcon'
 import { fileURLToPath } from 'node:url'
 import { createService } from '../core/service'
 import { UserFacingError, fromZodError, notFound as notFoundError } from '../core/errors'
@@ -184,6 +185,66 @@ function registerIpc(result: OpenResult): void {
       providers: SEARCH_PROVIDER_INFO
     }
   }
+  const addLessonFiles = async (lessonId: string, sources: string[]) => {
+    if (sources.length > LESSON_FILES_PER_ADD) {
+      throw new UserFacingError(`Puoi aggiungere al massimo ${LESSON_FILES_PER_ADD} file alla volta.`, 'validation')
+    }
+    await mkdir(lessonDir(lessonId), { recursive: true })
+    const skipped: string[] = []
+    for (const src of sources) {
+      const info = await stat(src)
+      if (!info.isFile() || info.size > LESSON_FILE_MAX_BYTES) {
+        skipped.push(basename(src))
+        continue
+      }
+      const name = sanitizeFileName(basename(src))
+      const storedName = `${randomUUID().slice(0, 8)}-${name}`
+      await copyFile(src, join(lessonDir(lessonId), storedName))
+      lessons.addFile(lessonId, { name, storedName, sizeBytes: info.size })
+    }
+    log.info(`File aggiunti a una lezione: ${sources.length - skipped.length}`)
+    if (skipped.length) throw new UserFacingError(`Non aggiunti (oltre 1 GB o non validi): ${skipped.join(', ')}`, 'validation')
+    return lessons.get(lessonId)
+  }
+  /** Percorso di un file trascinato: deve esistere, essere un file e avere un'estensione ammessa. */
+  const droppedFile = async (path: unknown, extensions?: string[]): Promise<string> => {
+    if (typeof path !== 'string' || !path || path.length > 1000 || !isAbsolute(path)) throw new UserFacingError('File non valido.', 'validation')
+    const info = await stat(path).catch(() => null)
+    if (!info?.isFile()) throw new UserFacingError('Si possono trascinare solo file, non cartelle.', 'validation')
+    if (extensions && !extensions.includes(extname(path).slice(1).toLowerCase())) {
+      throw new UserFacingError(`Formato non supportato: usa ${extensions.map((e) => e.toUpperCase()).join(', ')}.`, 'validation')
+    }
+    return path
+  }
+  const startImport = async (paniereId: string, src: string, archiveOriginal: boolean) => {
+      const file = await readImportFile(src)
+      const previous = imports.findPrevious(paniereId, file.fileSha256)
+      if (previous) {
+        file.report.notes.unshift(
+          `Questo file è già stato importato in questo paniere il ${new Date(previous.committedAt ?? previous.createdAt).toLocaleDateString('it-IT')}: le domande già presenti sono segnalate come duplicati.`
+        )
+      }
+      const view = imports.start({
+        paniereId,
+        fileName: file.fileName,
+        fileKind: file.fileKind,
+        fileSha256: file.fileSha256,
+        fileSize: file.fileSize,
+        candidates: file.candidates,
+        report: file.report,
+        csv: file.csv,
+        archiveOriginal: archiveOriginal
+      })
+      if (archiveOriginal) {
+        const name = `${file.fileSha256}.${file.fileKind}`
+        await mkdir(paths.archive, { recursive: true })
+        const target = join(paths.archive, name)
+        if (!existsSync(target)) await copyFile(src, target)
+        importStore.setStoredFile(view.batch.id, name)
+      }
+      log.info(`Bozza di importazione creata (${file.fileKind}, ${file.candidates.length} elementi)`)
+      return imports.get(view.batch.id)
+  }
   const enqueue = (ids: string[], reason: string) => {
     try {
       const n = verification.enqueueMany(ids, reason)
@@ -239,7 +300,9 @@ function registerIpc(result: OpenResult): void {
       // Provider e chiavi si modificano solo con i metodi dedicati, che applicano i controlli.
       const clean = { ...(patch as Record<string, unknown>) }
       for (const k of PROTECTED_SETTINGS) delete clean[k]
-      return settings.update(clean)
+      const next = settings.update(clean)
+      applyNativeTheme(next.theme)
+      return next
     },
     listBackups: () => listBackups(paths.backups),
     createBackup: () => createBackup(db, paths.backups, 'manuale'),
@@ -272,33 +335,14 @@ function registerIpc(result: OpenResult): void {
         ]
       })
       if (choice.canceled || !choice.filePaths[0]) return null
-      const file = await readImportFile(choice.filePaths[0])
-      const previous = imports.findPrevious(paniereId, file.fileSha256)
-      if (previous) {
-        file.report.notes.unshift(
-          `Questo file è già stato importato in questo paniere il ${new Date(previous.committedAt ?? previous.createdAt).toLocaleDateString('it-IT')}: le domande già presenti sono segnalate come duplicati.`
-        )
-      }
-      const view = imports.start({
-        paniereId,
-        fileName: file.fileName,
-        fileKind: file.fileKind,
-        fileSha256: file.fileSha256,
-        fileSize: file.fileSize,
-        candidates: file.candidates,
-        report: file.report,
-        csv: file.csv,
-        archiveOriginal: archiveOriginal === true
-      })
-      if (archiveOriginal === true) {
-        const name = `${file.fileSha256}.${file.fileKind}`
-        await mkdir(paths.archive, { recursive: true })
-        const target = join(paths.archive, name)
-        if (!existsSync(target)) await copyFile(choice.filePaths[0], target)
-        importStore.setStoredFile(view.batch.id, name)
-      }
-      log.info(`Bozza di importazione creata (${file.fileKind}, ${file.candidates.length} elementi)`)
-      return imports.get(view.batch.id)
+      return startImport(paniereId, choice.filePaths[0], archiveOriginal === true)
+    },
+    /** File trascinato nella finestra: stesso percorso della scelta da dialogo. */
+    importFromPath: async (paniereId, path, archiveOriginal) => {
+      if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
+      service.getPaniere(paniereId)
+      const src = await droppedFile(path, ['csv', 'pdf', 'txt'])
+      return startImport(paniereId, src, archiveOriginal === true)
     },
     importAddSolutionsFile: async (id) => {
       imports.get(id)
@@ -430,25 +474,14 @@ function registerIpc(result: OpenResult): void {
         properties: ['openFile', 'multiSelections']
       })
       if (choice.canceled || choice.filePaths.length === 0) return null
-      if (choice.filePaths.length > LESSON_FILES_PER_ADD) {
-        throw new UserFacingError(`Puoi aggiungere al massimo ${LESSON_FILES_PER_ADD} file alla volta.`, 'validation')
-      }
-      await mkdir(lessonDir(l.id), { recursive: true })
-      const skipped: string[] = []
-      for (const src of choice.filePaths) {
-        const info = await stat(src)
-        if (!info.isFile() || info.size > LESSON_FILE_MAX_BYTES) {
-          skipped.push(basename(src))
-          continue
-        }
-        const name = sanitizeFileName(basename(src))
-        const storedName = `${randomUUID().slice(0, 8)}-${name}`
-        await copyFile(src, join(lessonDir(l.id), storedName))
-        lessons.addFile(l.id, { name, storedName, sizeBytes: info.size })
-      }
-      log.info(`File aggiunti a una lezione: ${choice.filePaths.length - skipped.length}`)
-      if (skipped.length) throw new UserFacingError(`Non aggiunti (oltre 1 GB o non validi): ${skipped.join(', ')}`, 'validation')
-      return lessons.get(l.id)
+      return addLessonFiles(l.id, choice.filePaths)
+    },
+    lessonAddPaths: async (lessonId, paths) => {
+      const l = lessons.get(lessonId)
+      if (!Array.isArray(paths) || paths.length === 0) throw new UserFacingError('Nessun file da aggiungere.', 'validation')
+      const files: string[] = []
+      for (const p of paths.slice(0, LESSON_FILES_PER_ADD + 1)) files.push(await droppedFile(p))
+      return addLessonFiles(l.id, files)
     },
     lessonOpenFile: async (fileId) => {
       const f = lessons.getFile(fileId)
@@ -581,6 +614,26 @@ function registerIpc(result: OpenResult): void {
       return toResult(e)
     }
   })
+
+  // Trascinamento di un file di una lezione fuori dall'app (Esplora file, desktop, altre app).
+  const dragIcon = nativeImage.createFromDataURL(DRAG_ICON_DATA_URL)
+  ipcMain.on(DRAG_CHANNEL, (event, fileId: unknown) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || typeof fileId !== 'string') return
+    try {
+      const file = lessonFilePath(lessons.getFile(fileId))
+      if (existsSync(file)) event.sender.startDrag({ file, icon: dragIcon })
+    } catch (e) {
+      log.error('Trascinamento del file non riuscito', e)
+    }
+  })
+  applyNativeTheme(settings.get().theme)
+}
+
+const DRAG_CHANNEL = 'quesita:drag'
+
+/** Barra del titolo e menu di sistema seguono il tema dell'app. */
+function applyNativeTheme(theme: string): void {
+  nativeTheme.themeSource = theme === 'light' ? 'light' : theme === 'dark' || theme === 'contrast' ? 'dark' : 'system'
 }
 
 app.on('second-instance', () => {

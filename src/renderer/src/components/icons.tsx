@@ -4,6 +4,9 @@
  */
 import {
   Archive,
+  Contrast,
+  Moon,
+  Sun,
   AudioLines,
   Bookmark,
   BookmarkCheck,
@@ -88,6 +91,9 @@ import {
 
 export const ICONS = {
   archive: Archive,
+  contrast: Contrast,
+  moon: Moon,
+  sun: Sun,
   audio: AudioLines,
   bookmark: Bookmark,
   bookmarked: BookmarkCheck,

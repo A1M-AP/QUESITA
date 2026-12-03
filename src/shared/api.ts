@@ -75,6 +75,7 @@ export interface AppMethods {
 
   /** Apre la scelta del file e crea una bozza di importazione. null se l'utente annulla. */
   importChooseFile(paniereId: string, archiveOriginal: boolean): Promise<ImportView | null>
+  importFromPath(paniereId: string, path: string, archiveOriginal: boolean): Promise<ImportView>
   importAddSolutionsFile(batchId: string): Promise<ImportView | null>
   importGet(batchId: string): ImportView
   importListDrafts(): ReturnType<ImportService['listDrafts']>
@@ -147,6 +148,7 @@ export interface AppMethods {
   lessonMove(id: string, direction: 'up' | 'down'): void
   /** Sceglie uno o più file (di qualsiasi tipo) e li copia nella lezione. null se annullato. */
   lessonAddFiles(lessonId: string): Promise<Lesson | null>
+  lessonAddPaths(lessonId: string, paths: string[]): Promise<Lesson>
   /** Apre il file con il programma predefinito; i file eseguibili vengono solo mostrati nella cartella. */
   lessonOpenFile(fileId: string): Promise<'opened' | 'shown'>
   lessonShowFile(fileId: string): void

@@ -6,9 +6,10 @@ import {
   useId,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type ReactNode
 } from 'react'
-import { errorMessage } from '../api'
+import { dragHasFiles, droppedPaths, errorMessage } from '../api'
 import { Icon, IconBadge, type IconName, type Tone } from './icons'
 import { useNav } from '../nav'
 
@@ -379,4 +380,40 @@ export function formatDateTime(iso: string): string {
 
 export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
+}
+
+/**
+ * Zona su cui trascinare file dal computer. Restituisce le proprietà da applicare all'elemento
+ * e se un trascinamento è in corso sopra di esso.
+ */
+export function useFileDrop(onPaths: (paths: string[]) => void, enabled = true) {
+  const [over, setOver] = useState(false)
+  const depth = useRef(0)
+  const props = {
+    onDragEnter: (e: ReactDragEvent) => {
+      if (!enabled || !dragHasFiles(e.dataTransfer)) return
+      e.preventDefault()
+      depth.current++
+      setOver(true)
+    },
+    onDragOver: (e: ReactDragEvent) => {
+      if (!enabled || !dragHasFiles(e.dataTransfer)) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+    },
+    onDragLeave: () => {
+      depth.current = Math.max(0, depth.current - 1)
+      if (depth.current === 0) setOver(false)
+    },
+    onDrop: (e: ReactDragEvent) => {
+      if (!enabled || !dragHasFiles(e.dataTransfer)) return
+      e.preventDefault()
+      e.stopPropagation()
+      depth.current = 0
+      setOver(false)
+      const paths = droppedPaths(e.dataTransfer)
+      if (paths.length) onPaths(paths)
+    }
+  }
+  return { over, props }
 }

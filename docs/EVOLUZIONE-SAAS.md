@@ -5,7 +5,7 @@ online con account, sincronizzazione e piani. **Nessuna di queste funzioni SaaS 
 attuale è solo desktop e salva tutto sul computer dell'utente. Qui sono descritti i confini già presenti, cosa
 manca, cosa andrebbe cambiato e in che ordine.
 
-Stato di riferimento: versione 0.9.0, schema dati v6.
+Stato di riferimento: versione 0.10.0, schema dati v6.
 
 ## 1. Cosa è già separato
 
@@ -48,7 +48,7 @@ SaaS:   renderer → call() → HTTPS POST /api/<operazione> → handlers (serve
 
 Le operazioni che dipendono dal desktop vanno sostituite o rimosse nella versione web:
 `openDataFolder`, `exportDatabase`, `backupImportFile`, `backupRestore`, `dataDeleteAll` e la scelta dei file da
-importare (`importChooseFile`, `importAddSolutionsFile`), che in un browser diventa un caricamento.
+importare (`importChooseFile`, `importFromPath`, `importAddSolutionsFile`, `lessonAddFiles`, `lessonAddPaths`), che in un browser diventa un caricamento.
 
 ## 3. Cosa manca per un SaaS (e perché non c'è ancora)
 
