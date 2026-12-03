@@ -82,8 +82,17 @@ const SECTIONS: GuideSection[] = [
             <strong>Indietro</strong>, in alto a sinistra, torna alla pagina precedente (anche con Alt+← o il tasto “indietro” del mouse).
           </li>
           <li>
-            L’icona <strong>sole/luna</strong> in alto a destra passa dal tema chiaro a quello scuro. In Impostazioni › Aspetto c’è anche
-            il tema ad <strong>alto contrasto</strong>.
+            L’interruttore <strong>sole/luna</strong> in basso nel menu passa dal tema chiaro a quello scuro. In Impostazioni › Aspetto
+            scegli tra come il sistema, chiaro, scuro e <strong>alto contrasto</strong>.
+          </li>
+          <li>
+            Il pulsante accanto al logo <strong>chiude il menu</strong> in formato compatto (solo icone) e lo riapre. La scelta resta
+            salvata.
+          </li>
+          <li>
+            <strong>Esami</strong> raccoglie tutti gli appelli con il conto alla rovescia (in programma, passati, senza data).
+            <strong> Calendario</strong> li mostra mese per mese: scegli un giorno per vederli, aggiungerli o toglierli; doppio clic su un
+            giorno per aggiungere un esame, frecce per spostarti.
           </li>
           <li>
             Puoi <strong>trascinare i file</strong>: un PDF o CSV nella pagina Importa, qualsiasi file su una lezione. Trascinando un file

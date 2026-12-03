@@ -14,6 +14,7 @@ import { QuizHomePage, QuizSessionPage } from './pages/quiz'
 import { StudyPage } from './pages/study'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 import { PanieriPage } from './pages/panieri'
+import { CalendarPage, ExamsPage } from './pages/exams'
 
 interface NavItem {
   label: string
@@ -29,7 +30,9 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { label: 'Dashboard', icon: 'dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
       { label: 'Quiz e ripasso', icon: 'quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] },
-      { label: 'Lettura', icon: 'bookCheck', route: { page: 'study' }, match: ['study'] }
+      { label: 'Lettura', icon: 'bookCheck', route: { page: 'study' }, match: ['study'] },
+      { label: 'Calendario', icon: 'calendar', route: { page: 'calendar' }, match: ['calendar'] },
+      { label: 'Esami', icon: 'exam', route: { page: 'exams' }, match: ['exams'] }
     ]
   },
   {
@@ -68,7 +71,7 @@ const looksDark = (t: Theme) => t === 'dark' || t === 'contrast' || (t === 'syst
 
 const THEME_LABEL: Record<Theme, string> = { system: 'come il sistema', light: 'chiaro', dark: 'scuro', contrast: 'alto contrasto' }
 
-function ThemeToggle() {
+function ThemeToggle({ collapsed }: { collapsed: boolean }) {
   const [theme, setTheme] = useState<Theme>(currentTheme)
   useEffect(() => {
     themeListeners.add(setTheme)
@@ -78,7 +81,7 @@ function ThemeToggle() {
   const next: Theme = dark ? 'light' : 'dark'
   return (
     <button
-      className="btn btn-ghost btn-icon topbar-btn"
+      className="nav-item theme-toggle"
       title={`Tema ${THEME_LABEL[theme]}: passa al tema ${THEME_LABEL[next]}`}
       aria-label={`Passa al tema ${THEME_LABEL[next]}`}
       onClick={() => {
@@ -86,9 +89,23 @@ function ThemeToggle() {
         void call('updateSettings', { theme: next }).catch(() => {})
       }}
     >
-      <Icon name={dark ? 'sun' : 'moon'} size={18} />
+      <span className={`theme-switch${dark ? ' theme-switch-dark' : ''}`} aria-hidden="true">
+        <span className="theme-knob">
+          <Icon name={dark ? 'moon' : 'sun'} size={13} />
+        </span>
+      </span>
+      {!collapsed && <span className="nav-label">{dark ? 'Tema scuro' : 'Tema chiaro'}</span>}
     </button>
   )
+}
+
+const SIDEBAR_KEY = 'quesita.sidebarCollapsed'
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === '1'
+  } catch {
+    return false
+  }
 }
 
 const sameRoute = (a: Route, b: Route) => JSON.stringify(a) === JSON.stringify(b)
@@ -96,6 +113,16 @@ const sameRoute = (a: Route, b: Route) => JSON.stringify(a) === JSON.stringify(b
 export function App() {
   const [route, setRoute] = useState<Route>({ page: 'dashboard' })
   const [history, setHistory] = useState<Route[]>([])
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const toggleSidebar = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, c ? '0' : '1')
+      } catch {
+        // Solo una preferenza di comodità.
+      }
+      return !c
+    })
   const mainRef = useRef<HTMLElement>(null)
   const routeRef = useRef(route)
   routeRef.current = route
@@ -177,18 +204,31 @@ export function App() {
   return (
     <NavContext.Provider value={navigate}>
       <ToastProvider>
-        <div className="layout">
+        <div className={`layout${collapsed ? ' layout-collapsed' : ''}`}>
           <nav className="sidebar" aria-label="Navigazione principale">
             <div className="brand">
-              <BrandMark />
-              <span className="brand-name">QUESITA</span>
-              <span className="brand-payoff">Preparati. Esercitati. Supera.</span>
+              <BrandMark size={collapsed ? 36 : 34} />
+              {!collapsed && (
+                <span className="brand-text">
+                  <span className="brand-name">QUESITA</span>
+                  <span className="brand-payoff">Preparati. Esercitati. Supera.</span>
+                </span>
+              )}
             </div>
-            {NAV_GROUPS.map((g) => (
-              <div key={g.label}>
-                <ul className="nav-group" aria-label={g.label}>
+            <button
+              className="sidebar-collapse"
+              onClick={toggleSidebar}
+              aria-expanded={!collapsed}
+              title={collapsed ? 'Espandi il menu' : 'Riduci il menu'}
+              aria-label={collapsed ? 'Espandi il menu' : 'Riduci il menu'}
+            >
+              <Icon name={collapsed ? 'expand' : 'collapse'} size={18} />
+            </button>
+            <div className="sidebar-scroll">
+              {NAV_GROUPS.map((g) => (
+                <ul key={g.label} className="nav-group" aria-label={g.label}>
                   <li className="nav-group-label" aria-hidden="true">
-                    {g.label}
+                    {collapsed ? <span className="nav-group-dot" /> : g.label}
                   </li>
                   {g.items.map((item) => {
                     const active = item.match.includes(route.page)
@@ -197,23 +237,29 @@ export function App() {
                         <button
                           className={`nav-item${active ? ' nav-item-active' : ''}`}
                           aria-current={active ? 'page' : undefined}
+                          title={collapsed ? item.label : undefined}
+                          aria-label={collapsed ? item.label : undefined}
                           onClick={() => navigate(item.route)}
                         >
-                          <Icon name={item.icon} size={18} />
-                          {item.label}
-                          {item.kbd && <kbd className="nav-kbd">{item.kbd}</kbd>}
+                          <Icon name={item.icon} size={19} />
+                          {!collapsed && <span className="nav-label">{item.label}</span>}
+                          {!collapsed && item.kbd && <kbd className="nav-kbd">{item.kbd}</kbd>}
                         </button>
                       </li>
                     )
                   })}
                 </ul>
-              </div>
-            ))}
-            <div className="sidebar-spacer" />
-            <p className="sidebar-footer small">
-              <Icon name="shield" />
-              <span>Dati salvati solo su questo computer</span>
-            </p>
+              ))}
+            </div>
+            <div className="sidebar-bottom">
+              <ThemeToggle collapsed={collapsed} />
+              {!collapsed && (
+                <p className="sidebar-footer small">
+                  <Icon name="shield" />
+                  <span>Dati salvati solo su questo computer</span>
+                </p>
+              )}
+            </div>
           </nav>
           <div className="main-col">
             <header className="topbar">
@@ -227,7 +273,6 @@ export function App() {
                 Indietro
               </button>
               <span className="topbar-spacer" />
-              <ThemeToggle />
             </header>
             <main ref={mainRef} className="content" tabIndex={-1}>
               <Page route={route} />
@@ -251,6 +296,10 @@ function Page({ route }: { route: Route }) {
       return <SubjectPage key={route.id} id={route.id} />
     case 'paniere':
       return <PanierePage key={route.id} id={route.id} />
+    case 'calendar':
+      return <CalendarPage key={route.date ?? 'oggi'} date={route.date} />
+    case 'exams':
+      return <ExamsPage />
     case 'panieri':
       return <PanieriPage key={route.subjectId ?? 'all'} subjectId={route.subjectId} />
     case 'questions':

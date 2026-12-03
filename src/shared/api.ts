@@ -2,6 +2,7 @@
  * Contratto IPC tra interfaccia (renderer) e processo principale.
  * Solo tipi: nessun codice Node arriva al renderer.
  */
+import type { Exam } from '../core/model'
 import type { QuesitaService } from '../core/service'
 import type { AppSettings } from '../core/settings'
 import type { BackupInfo } from '../db/backups'
@@ -141,6 +142,8 @@ export interface AppMethods {
 
   /** Materie con i loro panieri e lezioni, per la dashboard. */
   dashboardSubjects(): DashboardSubject[]
+  /** Tutti gli esami, con materia e corso, per le sezioni Esami e Calendario. */
+  examsAll(): ExamWithPath[]
   lessonList(subjectId: string): Lesson[]
   lessonCreate(input: LessonInput): Lesson
   lessonUpdate(id: string, input: { title: string; notes: string }): Lesson
@@ -180,4 +183,10 @@ export interface SearchStatus {
   braveKeyHint: string | null
   enabled: SearchProviderId[]
   providers: typeof SEARCH_PROVIDER_INFO
+}
+
+export interface ExamWithPath extends Exam {
+  subjectName: string
+  courseId: string
+  courseName: string
 }

@@ -18,6 +18,8 @@ export type Route =
   | { page: 'quiz-session'; id: string }
   | { page: 'study'; paniereId?: string; source?: 'all' | 'wrong' | 'unseen' | 'marked' | 'review' }
   | { page: 'settings' }
+  | { page: 'calendar'; date?: string }
+  | { page: 'exams' }
   | { page: 'guide'; section?: string }
 
 export const NavContext = createContext<(r: Route) => void>(() => {})

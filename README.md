@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: versione 0.10.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI. Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.11.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale. Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -30,12 +30,19 @@ risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'
 - **Panieri** in una sezione dedicata del menu, separata da corsi e materie: panieri raggruppati per materia, con
   ricerca, progressi dei quiz e azioni rapide (quiz, lettura, importa). La pagina della materia rimanda a questa
   sezione.
-- Dashboard con conteggi reali, riquadro di studio, **le tue materie** (panieri, domande, lezioni, prossimo esame),
+- Dashboard con saluto e anello dei progressi, conteggi reali cliccabili, scorciatoie di studio (sbagliate, mai
+  affrontate, preferite, lettura, simulazione, importa), riquadro esami con conto alla rovescia e settimana, **le tue materie** (panieri, domande, lezioni, prossimo esame),
   **panieri** con barra dei progressi e prossimi esami. I nomi lunghi vengono accorciati con "…" e si leggono per
   intero passandoci sopra con il mouse.
-- **Indietro** in alto a sinistra (anche Alt+← e il tasto "indietro" del mouse) e pulsante **sole/luna** in alto a
-  destra per passare dal tema chiaro a quello scuro. In Impostazioni › Aspetto: come il sistema, chiaro, scuro,
-  **alto contrasto**. Anche la barra del titolo di Windows segue il tema.
+- **Esami** in una sezione dedicata: tutti gli appelli con conto alla rovescia, schede "In programma", "Passati",
+  "Senza data", filtro per materia, aggiunta, modifica ed eliminazione.
+- **Calendario** in stile iOS: vista mensile con lunedì come primo giorno, puntini sui giorni con esami, oggi in
+  rosso, pannello del giorno scelto per aggiungere o togliere esami, doppio clic per aggiungere, frecce e PagSu/PagGiù
+  per spostarsi.
+- **Menu richiudibile**: il pulsante accanto al logo lo riduce a sole icone e lo riapre (la scelta resta salvata).
+- **Indietro** in alto a sinistra (anche Alt+← e il tasto "indietro" del mouse) e interruttore **sole/luna** in basso
+  nel menu per passare dal tema chiaro a quello scuro. In Impostazioni › Aspetto, con schede illustrate: come il
+  sistema, chiaro, scuro, **alto contrasto**. Anche la barra del titolo di Windows segue il tema.
 - **Trascinamento dei file**: un PDF o CSV nella pagina Importa (dopo aver scelto il paniere), qualsiasi file su una
   lezione; un file di una lezione si può trascinare fuori dalla finestra per copiarlo in una cartella o in un'altra
   app.
@@ -271,9 +278,9 @@ Comandi utili:
 
 `npm run dist:win` produce due versioni, entrambe senza installazione e senza diritti di amministratore:
 
-- `release\QUESITA-0.10.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.11.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.10.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.11.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Le due versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un

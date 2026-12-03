@@ -96,19 +96,29 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
       <Section title="Aspetto" icon="eye">
         <LoadState state={settings}>
           {(s) => (
-            <fieldset className="kind-switch">
+            <fieldset className="theme-picker">
               <legend>Tema</legend>
               {(
                 [
-                  ['system', 'Come il sistema'],
-                  ['light', 'Chiaro'],
-                  ['dark', 'Scuro'],
-                  ['contrast', 'Alto contrasto']
+                  ['system', 'Come il sistema', 'monitor'],
+                  ['light', 'Chiaro', 'sun'],
+                  ['dark', 'Scuro', 'moon'],
+                  ['contrast', 'Alto contrasto', 'contrast']
                 ] as const
-              ).map(([value, label]) => (
-                <label key={value} className={`chip${s.theme === value ? ' chip-active' : ''}`}>
+              ).map(([value, label, icon]) => (
+                <label key={value} className={`theme-card theme-card-${value}${s.theme === value ? ' active' : ''}`}>
                   <input type="radio" name="theme" checked={s.theme === value} onChange={() => update({ theme: value })} />
-                  {label}
+                  <span className="theme-preview" aria-hidden="true">
+                    <span className="tp-side" />
+                    <span className="tp-body">
+                      <span className="tp-line" />
+                      <span className="tp-line short" />
+                    </span>
+                  </span>
+                  <span className="theme-card-label">
+                    <Icon name={icon} size={16} />
+                    {label}
+                  </span>
                 </label>
               ))}
             </fieldset>

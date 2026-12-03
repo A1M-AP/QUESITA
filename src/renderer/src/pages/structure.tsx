@@ -336,66 +336,35 @@ export function SubjectPage({ id }: { id: string }) {
           </LoadState>
 
 
-          <Section
-            title="Esami e appelli"
-            icon="calendar"
-            actions={
-              <button className="btn" onClick={() => setEditingExam({ mode: 'new' })}><Icon name="plus" />
-                Aggiungi esame
-              </button>
-            }
-          >
-            <LoadState state={exams}>
-              {(list) =>
-                list.length === 0 ? (
-                  <p className="muted">Nessun esame registrato per questa materia.</p>
-                ) : (
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Esame</th>
-                        <th scope="col">Data</th>
-                        <th scope="col">Note</th>
-                        <th scope="col">
-                          <span className="sr-only">Azioni</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {list.map((e) => (
-                        <tr key={e.id}>
-                          <td>{e.name}</td>
-                          <td>{formatDate(e.date)}</td>
-                          <td className="muted">{e.notes}</td>
-                          <td className="row-actions">
-                            <button className="btn btn-small" onClick={() => setEditingExam({ mode: 'edit', item: e })}><Icon name="edit" />
-                              Modifica
-                            </button>
-                            <button
-                              className="btn btn-small btn-danger-ghost"
-                              onClick={() =>
-                                del.ask({
-                                  label: `l’esame “${e.name}”`,
-                                  impact: null,
-                                  run: async () => {
-                                    await call('deleteExam', e.id)
-                                    toast('Esame eliminato')
-                                    exams.reload()
-                                  }
-                                })
-                              }
-                            ><Icon name="trash" />
-                              Elimina
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )
-              }
-            </LoadState>
-          </Section>
+          <LoadState state={exams}>
+            {(list) => {
+              const today = new Date().toISOString().slice(0, 10)
+              const next = list.filter((e) => e.date && e.date >= today).sort((a, b) => a.date!.localeCompare(b.date!))[0]
+              return (
+                <div className="panel linkbox">
+                  <IconBadge name="exam" tone="warn" />
+                  <div>
+                    <strong>Esami di questa materia</strong>
+                    <p className="muted small">
+                      {list.length === 0
+                        ? 'Nessun esame. Gli esami hanno una sezione dedicata e compaiono nel calendario.'
+                        : `${plural(list.length, 'esame', 'esami')}${next ? `, il prossimo il ${formatDate(next.date)}` : ''}: li gestisci nella sezione Esami.`}
+                    </p>
+                  </div>
+                  <div className="actions">
+                    <button className="btn" onClick={() => nav({ page: 'exams' })}>
+                      <Icon name="exam" />
+                      Vai agli esami
+                    </button>
+                    <button className="btn btn-primary" onClick={() => setEditingExam({ mode: 'new' })}>
+                      <Icon name="plus" />
+                      Nuovo esame
+                    </button>
+                  </div>
+                </div>
+              )
+            }}
+          </LoadState>
 
           <NameDescriptionModal
             open={editSubject}

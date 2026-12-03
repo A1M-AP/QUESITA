@@ -438,6 +438,12 @@ function registerIpc(result: OpenResult): void {
       runner?.kick()
       return n
     },
+    examsAll: () =>
+      service.listCourses().flatMap((c) =>
+        service.listSubjects(c.id).flatMap((s) =>
+          service.listExams(s.id).map((e) => ({ ...e, subjectName: s.name, courseId: c.id, courseName: c.name }))
+        )
+      ),
     dashboardSubjects: () => {
       const today = new Date().toISOString().slice(0, 10)
       return service.listCourses().flatMap((c) =>

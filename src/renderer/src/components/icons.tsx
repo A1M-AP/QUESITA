@@ -4,6 +4,16 @@
  */
 import {
   Archive,
+  CalendarCheck,
+  CalendarClock,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
+  TrendingUp,
   Contrast,
   Moon,
   Sun,
@@ -91,6 +101,16 @@ import {
 
 export const ICONS = {
   archive: Archive,
+  exam: CalendarCheck,
+  countdown: CalendarClock,
+  calendarAdd: CalendarPlus,
+  prev: ChevronLeft,
+  forward: ChevronRight,
+  flame: Flame,
+  monitor: Monitor,
+  collapse: PanelLeftClose,
+  expand: PanelLeftOpen,
+  trend: TrendingUp,
   contrast: Contrast,
   moon: Moon,
   sun: Sun,
