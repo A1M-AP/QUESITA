@@ -8,7 +8,7 @@ import { SettingsStore } from '../src/db/settingsStore'
 import { createService } from '../src/core/service'
 import { createVerificationService } from '../src/core/verification/service'
 import { basicVerifier } from '../src/core/verification/basicVerifier'
-import { AiCallError, createChat, type ChatFn } from '../src/core/ai/adapters'
+import { AiCallError, createChat, errorForStatus, type ChatFn } from '../src/core/ai/adapters'
 import { buildUserMessage, SYSTEM_PROMPT, toVerifierOutput } from '../src/core/ai/prompt'
 import { createCloudAi, estimateCloud, probeLocal, type SecretStore } from '../src/core/ai/cloudVerifier'
 import { createAiSettingsService } from '../src/core/ai/settingsService'
@@ -185,7 +185,8 @@ function cloudSetup(
     isOnline: () => online,
     chat: (p) => (opts.chat ? opts.chat(p) : okChat),
     probe: async () => ({ reachable: opts.reachable ? opts.reachable() : true, models: ['modello-locale'] }),
-    now: () => new Date('2026-12-02T10:00:00')
+    now: () => new Date('2026-12-02T10:00:00'),
+    sleep: async () => {}
   })
   const repo = new SqliteRepository(db)
   const verification = createVerificationService(new SqliteVerificationStore(db), repo, {
@@ -420,5 +421,27 @@ describe('AI locale e modalità offline', () => {
       throw new TypeError('fetch failed')
     }) as typeof fetch
     expect(await probeLocal('http://127.0.0.1:1234/v1', down)).toEqual({ reachable: false, models: [] })
+  })
+})
+
+describe('servizio sovraccarico', () => {
+  it('ritenta da solo dopo un errore 503 e poi riesce', async () => {
+    let calls = 0
+    const { cloud, usage } = cloudSetup({
+      chat: () => async () => {
+        calls++
+        if (calls === 1) throw errorForStatus(503)
+        return { text: ANSWER, model: 'modello-prova', inputTokens: 1, outputTokens: 1, refused: false, truncated: false }
+      }
+    })
+    const out = await cloud.verifier.verify(input, new AbortController().signal)
+    expect(out).toBeTruthy()
+    expect(calls).toBe(2)
+    expect(usage.requestsOn('2026-12-02')).toBe(2)
+  })
+
+  it('dopo tre 503 la verifica resta da ritentare, con un messaggio chiaro', async () => {
+    const { cloud } = cloudSetup({ chat: () => async () => { throw errorForStatus(503) } })
+    await expect(cloud.verifier.verify(input, new AbortController().signal)).rejects.toThrow(/sovraccarico/)
   })
 })

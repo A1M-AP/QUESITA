@@ -142,7 +142,9 @@ export const appSettings = z.object({
   backupMirrorDir: z.string().max(1_000).nullable().default(null),
   /** Durata del timer di studio e della pausa, in minuti. */
   timerFocusMinutes: z.number().int().min(1).max(180).default(25),
-  timerBreakMinutes: z.number().int().min(1).max(60).default(5)
+  timerBreakMinutes: z.number().int().min(1).max(60).default(5),
+  /** Riquadri visibili della dashboard, nell'ordine scelto; null = disposizione predefinita. */
+  dashboardLayout: z.array(z.string().max(40)).max(30).nullable().default(null)
 })
 export type AppSettings = z.output<typeof appSettings>
 export const DEFAULT_SETTINGS: AppSettings = appSettings.parse({})

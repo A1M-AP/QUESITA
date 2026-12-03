@@ -57,7 +57,22 @@ export interface CloudDeps {
   chat?: (provider: AiProvider, apiKey: string) => ChatFn
   probe?: (baseUrl: string) => Promise<ProbeResult>
   now?: () => Date
+  /** Attesa tra un tentativo e l'altro (sostituibile nei test). */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
 }
+
+/** Attese prima di ritentare quando il servizio è sovraccarico (errori 500, 502, 503, 504). */
+export const OVERLOAD_RETRY_DELAYS_MS = [3_000, 8_000]
+
+const defaultSleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => {
+      clearTimeout(t)
+      resolve()
+    }, { once: true })
+  })
 
 /** Giorno locale (AAAA-MM-GG): il limite giornaliero segue il calendario dell'utente. */
 export function localDay(d: Date): string {
@@ -123,7 +138,8 @@ export function createCloudAi(deps: CloudDeps) {
   const today = () => localDay(now())
   const cloudIds = () => deps.settings().aiProviders.filter((p) => scopeOf(p) === 'cloud').map((p) => p.id)
   /** Il limite giornaliero vale solo per le richieste cloud (quelle che possono costare). */
-  const remainingToday = () => Math.max(0, deps.settings().aiDailyLimit - deps.usage.requestsOn(today(), cloudIds()))
+  const usedToday = () => deps.usage.requestsOn(today(), cloudIds())
+  const remainingToday = () => Math.max(0, deps.settings().aiDailyLimit - usedToday())
 
   async function localReachable(p: AiProvider): Promise<boolean> {
     const cached = probeCache.get(p.baseUrl)
@@ -140,7 +156,9 @@ export function createCloudAi(deps: CloudDeps) {
       if (s.offlineMode) return { available: false, reason: 'modalità offline attiva' }
       if (usable('cloud').length === 0) return { available: false, reason: 'nessun provider cloud pronto (chiave, consenso o attivazione mancanti)' }
       if (!deps.isOnline()) return { available: false, reason: 'computer offline' }
-      if (remainingToday() === 0) return { available: false, reason: `limite giornaliero di ${s.aiDailyLimit} richieste raggiunto` }
+      if (remainingToday() === 0) {
+        return { available: false, reason: `limite giornaliero raggiunto (${usedToday()} richieste cloud oggi, limite ${s.aiDailyLimit})` }
+      }
       return { available: true }
     }
     if (!usesLocalAi(s.aiMode)) return { available: false, reason: 'AI locale disattivata' }
@@ -150,7 +168,24 @@ export function createCloudAi(deps: CloudDeps) {
     return { available: false, reason: 'il servizio AI locale non risponde (è avviato?)' }
   }
 
+  /** Una richiesta, ritentata poco dopo se il servizio è solo sovraccarico (es. errore 503 dei piani gratuiti). */
   async function call(p: AiProvider, system: string, user: string, signal: AbortSignal) {
+    const sleep = deps.sleep ?? defaultSleep
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await callOnce(p, system, user, signal)
+      } catch (e) {
+        const overloaded = e instanceof AiCallError && e.kind === 'server' && e.status !== undefined && [500, 502, 503, 504].includes(e.status)
+        const delay = OVERLOAD_RETRY_DELAYS_MS[attempt]
+        if (!overloaded || delay === undefined || signal.aborted) throw e
+        if (scopeOf(p) === 'cloud' && remainingToday() === 0) throw e
+        await sleep(delay, signal)
+        if (signal.aborted) throw e
+      }
+    }
+  }
+
+  async function callOnce(p: AiProvider, system: string, user: string, signal: AbortSignal) {
     const key = deps.secrets.get(p.id)
     if (key === null && scopeOf(p) === 'cloud') throw new AiCallError('auth', 'Chiave non salvata.')
     const day = today()

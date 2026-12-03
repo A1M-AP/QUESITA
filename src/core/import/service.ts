@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { UserFacingError, notFound } from '../errors'
 import { QUESTION_KINDS, questionInput, type Id } from '../model'
 import type { QuesitaRepository, QuestionProvenance } from '../repository'
+import { letterIndex } from './normalize'
 import { analyzeCandidates, candidateAnswer, hasErrors, type ExistingQuestion } from './analyze'
 import { csvToCandidates } from './csv'
 import { describeSolutions, mergeSolutions, type SolutionsStats } from './solutions'
@@ -268,8 +269,35 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
       return view(batch, saved)
     },
 
-    /** Salva le domande incluse in un'unica transazione. */
-    commit(id: unknown) {
+    /**
+     * Regola "la risposta X è sempre quella esatta" (banche dati dei concorsi): vale solo per le domande a scelta
+     * multipla senza un'altra risposta e non modificate a mano. Con null la regola si toglie.
+     */
+    setAnswerRule(id: unknown, letter: unknown) {
+      const { batch, draft } = requireDraft(id)
+      const rule = letter === null ? null : z.string().regex(/^[A-Z]$/, 'Lettera non valida').parse(letter)
+      const idx = rule ? letterIndex(rule) : -1
+      const next = draft.candidates.map((c) => {
+        if (c.kind !== 'multiple_choice' || c.edited) return c
+        const fromRule = c.answerSource === 'document_rule'
+        if (!fromRule && (c.answerSource !== 'none' || c.options.some((o) => o.isOriginalCorrect))) return c
+        if (!rule || idx >= c.options.length) {
+          return fromRule ? { ...c, answerSource: 'none' as const, options: c.options.map((o) => ({ ...o, isOriginalCorrect: false })) } : c
+        }
+        return { ...c, answerSource: 'document_rule' as const, options: c.options.map((o, i) => ({ ...o, isOriginalCorrect: i === idx })) }
+      })
+      const candidates = analyzeCandidates(next, store.existingQuestions(batch.paniereId))
+      const saved: ImportDraft = { ...draft, candidates, report: { ...draft.report, answerRule: rule } }
+      store.saveDraft(batch.id, saved)
+      return view(batch, saved)
+    },
+
+    /**
+     * Salva le domande incluse in un'unica transazione.
+     * Con splitSections, le domande di ogni sezione (es. "Diritto penale") vanno in un paniere con quel nome,
+     * nello stesso corso e materia del paniere scelto; quelle senza sezione restano nel paniere scelto.
+     */
+    commit(id: unknown, options: { splitSections?: boolean } = {}) {
       const { batch, draft } = requireDraft(id)
       if (!repo.getPaniere(batch.paniereId)) throw notFound('Paniere')
       const included = draft.candidates.filter((c) => c.include)
@@ -283,6 +311,8 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
           'validation'
         )
       }
+      const target = repo.getPaniere(batch.paniereId)!
+      const split = options.splitSections === true && new Set(included.map((c) => c.source.section).filter(Boolean)).size > 1
       const valid = included.map((c, i) => {
         const r = questionInput.safeParse({
           paniereId: batch.paniereId,
@@ -306,8 +336,39 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
       }
       const solutionsName = draft.solutions?.at(-1)?.fileName ?? ''
       const questionIds: Id[] = []
+      const createdPanieri: Array<{ id: Id; name: string; count: number }> = []
       store.commit(batch.id, summary, () => {
-        for (const { input, candidate } of valid) {
+        const bySection = new Map<string, Id>()
+        // Il paniere creato apposta per questo file (vuoto, con il nome del file) diventa quello della prima sezione.
+        const stem = batch.fileName.replace(/\.[^.]+$/, '').slice(0, 200)
+        let reusable = split && target.name === stem && store.existingQuestions(batch.paniereId).length === 0
+        const paniereFor = (section: string | undefined): Id => {
+          if (!split || !section) return batch.paniereId
+          const known = bySection.get(section)
+          if (known) return known
+          // Si riusa un paniere con lo stesso nome nello stesso posto, altrimenti se ne crea uno.
+          const same = repo
+            .listAllPanieri()
+            .find((p) => p.name.toLowerCase() === section.toLowerCase() && p.subjectId === target.subjectId && p.courseId === target.courseId)
+          if (!same && reusable) {
+            reusable = false
+            repo.updatePaniere(target.id, { name: section.slice(0, 200), subjectId: target.subjectId, courseId: target.courseId, description: target.description })
+            bySection.set(section, target.id)
+            createdPanieri.push({ id: target.id, name: section, count: 0 })
+            return target.id
+          }
+          const pid =
+            same?.id ??
+            repo.createPaniere({ name: section.slice(0, 200), subjectId: target.subjectId, courseId: target.courseId, description: `Dal file ${batch.fileName}`.slice(0, 2000) }).id
+          bySection.set(section, pid)
+          createdPanieri.push({ id: pid, name: section, count: 0 })
+          return pid
+        }
+        for (const { input: parsed, candidate } of valid) {
+          const pid = paniereFor(candidate.source.section)
+          const input = { ...parsed, paniereId: pid }
+          const entry = createdPanieri.find((p) => p.id === pid)
+          if (entry) entry.count++
           const provenance: QuestionProvenance = {
             origin: batch.fileKind,
             batchId: batch.id,
@@ -327,7 +388,7 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
         }
       })
       hooks.onImported?.(questionIds)
-      return { batch: store.getBatch(batch.id)!, summary, questionIds }
+      return { batch: store.getBatch(batch.id)!, summary, questionIds, panieri: createdPanieri }
     },
 
     cancel(id: unknown) {

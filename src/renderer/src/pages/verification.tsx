@@ -546,7 +546,9 @@ export function VerificationPage() {
             ))}
           </dl>
           <h2 className="section-title">{STATE_LABEL[state]}</h2>
-          <p className="muted small">{STATE_HINT[state]}</p>
+          {summary.byState[state] + (state === 'pending' ? summary.byState.processing : 0) > 0 && (
+            <p className="muted small">{STATE_HINT[state]}</p>
+          )}
           <LoadState state={list}>
             {(items) =>
               items.length === 0 ? (

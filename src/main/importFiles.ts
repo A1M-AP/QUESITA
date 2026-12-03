@@ -52,6 +52,23 @@ export async function readImportFile(path: string): Promise<ReadFileResult> {
   const fileSha256 = createHash('sha256').update(data).digest('hex')
   const base = { fileName: basename(path), fileKind, fileSha256, fileSize: data.length, data }
 
+  // Un file di testo può essere una tabella (CSV) o un documento con domande numerate, come una banca dati.
+  if (ext === '.txt') {
+    const { text } = decodeText(data)
+    if (!text.includes('\u0000')) {
+      const doc = parseDocumentText([{ page: 1, lines: text.replace(/\r\n?/g, '\n').split('\n') }])
+      if (doc.candidates.length >= 3) {
+        return {
+          ...base,
+          fileKind: 'pdf',
+          candidates: doc.candidates,
+          csv: null,
+          report: { pageCount: 0, pagesWithoutText: [], notes: doc.notes, answerRule: doc.answerRule, sections: doc.sections }
+        }
+      }
+    }
+  }
+
   if (fileKind === 'csv') {
     const { text, encoding } = decodeText(data)
     if (text.includes('\u0000')) throw new UserFacingError('Il file non sembra un CSV di testo.', 'validation')
@@ -93,7 +110,7 @@ export async function readImportFile(path: string): Promise<ReadFileResult> {
     ...base,
     candidates: doc.candidates,
     csv: null,
-    report: { pageCount: pdf.pageCount, pagesWithoutText: pdf.pagesWithoutText, notes }
+    report: { pageCount: pdf.pageCount, pagesWithoutText: pdf.pagesWithoutText, notes, answerRule: doc.answerRule, sections: doc.sections }
   }
 }
 

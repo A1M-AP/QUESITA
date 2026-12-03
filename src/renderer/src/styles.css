@@ -3150,3 +3150,28 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .bars-wide .bar-label { white-space: nowrap; overflow: visible; }
 .flash-q { font-size: 0.9rem; color: var(--muted); }
 @media print { .note-add, .note-box .btn { display: none !important; } }
+
+/* 0.14 — importazione: regola della risposta e divisione per materia */
+.rule-box { margin-top: 10px; }
+.rule-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.rule-actions select { width: auto; }
+.split-switch { margin-top: 10px; }
+.split-result { margin: 0 0 12px; padding-left: 20px; }
+.split-result li { margin: 4px 0; }
+
+/* 0.14 — riquadri di stato delle verifiche: tre per riga, etichette intere */
+.stats-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1500px) { .stats-compact { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .stats-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stats-compact .stat { padding: 14px 16px; column-gap: 10px; }
+.stats-compact .stat dt { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+
+/* 0.14 — dashboard personalizzabile */
+.dash-tools { display: flex; justify-content: flex-end; gap: 8px; margin: -6px 0 10px; }
+.widget-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; margin-bottom: 16px; }
+.widget-add strong { margin-right: 6px; }
+.widget-frame { border: 2px dashed var(--border-strong, var(--border)); border-radius: 20px; padding: 6px; margin-bottom: 16px; min-width: 0; }
+.bento .widget-frame { margin-bottom: 0; }
+.widget-bar { display: flex; align-items: center; gap: 2px; padding: 2px 4px 6px 10px; }
+.widget-name { flex: 1; font-weight: 600; font-size: 0.9rem; color: var(--muted); }
+.widget-body > :last-child { margin-bottom: 0; }

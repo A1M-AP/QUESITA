@@ -13,6 +13,8 @@ const toFile = (r: Row): LessonFile => ({
   addedAt: r.added_at as string
 })
 
+const byName = new Intl.Collator('it', { numeric: true, sensitivity: 'base' })
+
 export class SqliteLessonStore implements LessonStore {
   constructor(private readonly db: Db) {}
 
@@ -26,6 +28,8 @@ export class SqliteLessonStore implements LessonStore {
       const f = toFile(r)
       map.set(f.lessonId, [...(map.get(f.lessonId) ?? []), f])
     }
+    // Ordine alfabetico, con i numeri in ordine naturale ("Lezione 2" prima di "Lezione 10").
+    for (const list of map.values()) list.sort((a, b) => byName.compare(a.name, b.name))
     return map
   }
 

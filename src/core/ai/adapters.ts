@@ -52,6 +52,13 @@ export function errorForStatus(status: number): AiCallError {
   if (status === 404) return new AiCallError('request', 'Modello o indirizzo non trovato: controlla nome del modello e indirizzo.', status)
   if (status === 408) return new AiCallError('network', 'Il servizio non ha risposto in tempo.', status)
   if (status === 429) return new AiCallError('rate', 'Limite di richieste del servizio raggiunto: si riproverà più tardi.', status)
+  if (status === 503 || status === 502 || status === 504) {
+    return new AiCallError(
+      'server',
+      `Il servizio è sovraccarico in questo momento (errore ${status}): non dipende dalla chiave né da QUESITA. Si riproverà più tardi; intanto si usano i controlli locali.`,
+      status
+    )
+  }
   if (status >= 500) return new AiCallError('server', `Il servizio è temporaneamente non disponibile (errore ${status}).`, status)
   return new AiCallError('request', `Richiesta rifiutata dal servizio (errore ${status}): controlla modello e impostazioni.`, status)
 }

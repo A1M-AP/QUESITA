@@ -84,7 +84,9 @@ export interface AppMethods {
   importListRecent(): ReturnType<ImportService['listRecent']>
   importUpdate(batchId: string, edits: CandidateEdit[]): ImportView
   importSetCsvRoles(batchId: string, roles: CsvRole[]): ImportView
-  importCommit(batchId: string): ReturnType<ImportService['commit']>
+  importCommit(batchId: string, options?: { splitSections?: boolean }): ReturnType<ImportService['commit']>
+  /** Regola "la risposta X è sempre quella esatta" per le domande senza risposta; null la toglie. */
+  importSetAnswerRule(batchId: string, letter: string | null): ImportView
   importCancel(batchId: string): void
 
   /** Stato della coda di verifica e conteggi per stato. */

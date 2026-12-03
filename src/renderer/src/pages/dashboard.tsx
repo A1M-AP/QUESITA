@@ -1,3 +1,4 @@
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { call, errorMessage } from '../api'
 import { Icon, IconBadge, type IconName, type Tone } from '../components/icons'
 import { EmptyState, LoadState, PageHeader, Section, formatDate, plural, useLoad, useToast } from '../components/ui'
@@ -548,6 +549,128 @@ function ActivityWidget() {
   )
 }
 
+/** Riquadri della dashboard: l'utente sceglie quali mostrare e in che ordine. */
+const WIDGETS: Array<{ id: string; label: string; half?: boolean }> = [
+  { id: 'hero', label: 'Benvenuto e progressi' },
+  { id: 'counts', label: 'Numeri (corsi, materie, panieri…)' },
+  { id: 'study', label: 'Continua a studiare', half: true },
+  { id: 'agenda', label: 'Agenda', half: true },
+  { id: 'plan', label: 'Piano di studio', half: true },
+  { id: 'activity', label: 'Attività', half: true },
+  { id: 'steps', label: 'Primi passi' },
+  { id: 'subjects', label: 'Materie' },
+  { id: 'panieri', label: 'Panieri' }
+]
+const DEFAULT_LAYOUT = WIDGETS.map((w) => w.id)
+const widgetLabel = (id: string) => WIDGETS.find((w) => w.id === id)?.label ?? id
+
+function CustomDashboard({ widgets }: { widgets: Record<string, ReactNode> }) {
+  const toast = useToast()
+  const [layout, setLayout] = useState<string[] | null>(null)
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    call('getSettings')
+      .then((s) => setLayout((s.dashboardLayout ?? DEFAULT_LAYOUT).filter((id) => DEFAULT_LAYOUT.includes(id))))
+      .catch(() => setLayout(DEFAULT_LAYOUT))
+  }, [])
+  if (!layout) return null
+
+  const save = (next: string[] | null) => {
+    setLayout(next ?? DEFAULT_LAYOUT)
+    call('updateSettings', { dashboardLayout: next }).catch((e) => toast(errorMessage(e), 'error'))
+  }
+  const move = (id: string, dir: -1 | 1) => {
+    const i = layout.indexOf(id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= layout.length) return
+    const next = [...layout]
+    ;[next[i], next[j]] = [next[j]!, next[i]!]
+    save(next)
+  }
+  const hidden = DEFAULT_LAYOUT.filter((id) => !layout.includes(id))
+  const isDefault = layout.join() === DEFAULT_LAYOUT.join()
+
+  // I riquadri "a metà" vicini stanno affiancati, come prima.
+  const groups: string[][] = []
+  for (const id of layout) {
+    const half = WIDGETS.find((w) => w.id === id)?.half
+    const last = groups.at(-1)
+    if (half && last && WIDGETS.find((w) => w.id === last[0])?.half) last.push(id)
+    else groups.push([id])
+  }
+  const frame = (id: string) =>
+    editing ? (
+      <div key={id} className="widget-frame">
+        <div className="widget-bar">
+          <span className="widget-name">{widgetLabel(id)}</span>
+          <button className="btn btn-small btn-ghost" onClick={() => move(id, -1)} disabled={layout[0] === id} aria-label={`Sposta su ${widgetLabel(id)}`} title="Sposta prima">
+            <Icon name="up" size={16} />
+          </button>
+          <button className="btn btn-small btn-ghost" onClick={() => move(id, 1)} disabled={layout.at(-1) === id} aria-label={`Sposta giù ${widgetLabel(id)}`} title="Sposta dopo">
+            <Icon name="down" size={16} />
+          </button>
+          <button className="btn btn-small btn-ghost" onClick={() => save(layout.filter((x) => x !== id))} aria-label={`Togli ${widgetLabel(id)}`} title="Togli dalla dashboard">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        <div className="widget-body">{widgets[id]}</div>
+      </div>
+    ) : (
+      <Fragment key={id}>{widgets[id]}</Fragment>
+    )
+
+  return (
+    <>
+      <div className="dash-tools">
+        {editing ? (
+          <>
+            <button className="btn btn-small" onClick={() => save(null)} disabled={isDefault} title="Torna ai riquadri e all’ordine iniziali">
+              <Icon name="reset" size={16} />
+              Ripristina predefinita
+            </button>
+            <button className="btn btn-small btn-primary" onClick={() => setEditing(false)}>
+              <Icon name="check" size={16} />
+              Fatto
+            </button>
+          </>
+        ) : (
+          <button className="btn btn-small btn-ghost" onClick={() => setEditing(true)} title="Scegli quali riquadri vedere e in che ordine">
+            <Icon name="settings" size={16} />
+            Personalizza
+          </button>
+        )}
+      </div>
+      {editing && (
+        <div className="widget-add panel">
+          <strong>Riquadri nascosti</strong>
+          {hidden.length === 0 ? (
+            <span className="muted small">Sono tutti visibili. Usa ✕ per togliere quelli che non ti servono e le frecce per spostarli.</span>
+          ) : (
+            hidden.map((id) => (
+              <button key={id} className="btn btn-small" onClick={() => save([...layout, id])}>
+                <Icon name="plus" size={16} />
+                {widgetLabel(id)}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+      {layout.length === 0 && !editing && (
+        <EmptyState icon="dashboard" title="Dashboard vuota" text="Hai tolto tutti i riquadri: premi Personalizza per aggiungerli di nuovo." />
+      )}
+      {groups.map((g) =>
+        g.length > 1 || WIDGETS.find((w) => w.id === g[0])?.half ? (
+          <div key={g.join('-')} className={`bento${editing ? ' bento-editing' : ''}`}>
+            {g.map(frame)}
+          </div>
+        ) : (
+          frame(g[0]!)
+        )
+      )}
+    </>
+  )
+}
+
 export function DashboardPage() {
   const nav = useNav()
   const summary = useLoad(() => call('dashboard'), [])
@@ -593,6 +716,9 @@ export function DashboardPage() {
             </>
           ) : (
             <>
+              <CustomDashboard
+                widgets={{
+                  hero: (
               <LoadState state={study}>
                 {(q) => (
                   <section className="hero hero-v2" aria-label="Riepilogo dello studio">
@@ -636,7 +762,8 @@ export function DashboardPage() {
                   </section>
                 )}
               </LoadState>
-
+                  ),
+                  counts: (
               <dl className="stats stats-v2" aria-label="Riepilogo dei dati salvati">
                 {(
                   [
@@ -654,14 +781,12 @@ export function DashboardPage() {
                   </div>
                 ))}
               </dl>
-
-              <div className="bento">
-                <StudyHub />
-                <AgendaWidget />
-                <StudyPlanWidget />
-                <ActivityWidget />
-              </div>
-
+                  ),
+                  study: <StudyHub />,
+                  agenda: <AgendaWidget />,
+                  plan: <StudyPlanWidget />,
+                  activity: <ActivityWidget />,
+                  steps: (
               <LoadState state={study}>
                 {(q) => {
                   const steps = [
@@ -692,10 +817,11 @@ export function DashboardPage() {
                   )
                 }}
               </LoadState>
-
-              <SubjectsOverview />
-
-              <PanieriOverview />
+                  ),
+                  subjects: <SubjectsOverview />,
+                  panieri: <PanieriOverview />
+                }}
+              />
             </>
           )
         }

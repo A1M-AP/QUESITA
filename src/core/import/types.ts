@@ -56,6 +56,7 @@ export type AnswerSource =
   | 'inline'
   | 'solutions_file'
   | 'csv_column'
+  | 'document_rule'
   | 'none'
 
 /** Per le domande già presenti: mantenere solo quella esistente o importare anche la nuova. Mai sovrascrivere. */
@@ -96,6 +97,10 @@ export interface DocumentReport {
   /** Pagine senza testo estraibile (probabilmente scansionate). */
   pagesWithoutText: number[]
   notes: string[]
+  /** Lettera che il documento dichiara sempre esatta (es. "A"), oppure scelta nell'anteprima. */
+  answerRule?: string | null
+  /** Sezioni (materie) trovate nel documento, nell'ordine. */
+  sections?: string[]
 }
 
 export type CsvRole = 'question' | 'option' | 'answer' | 'notes' | 'kind' | 'ignore'

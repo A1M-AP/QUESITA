@@ -27,25 +27,60 @@ export interface PageText {
 export interface ParsedDocument {
   candidates: ImportCandidate[]
   notes: string[]
+  /** Lettera sempre esatta dichiarata dal documento (es. "A"), se presente. */
+  answerRule: string | null
+  /** Sezioni trovate (titoli in maiuscolo, lezioni, capitoli), nell'ordine del documento. */
+  sections: string[]
 }
 
 type KeyEntry = { letter: string; uncertain: boolean }
 
 const MARK = String.raw`(?:\*|✓|✔|☑|\[[xX✓]\]|\(\s*[xX]\s*\))`
 const QUESTION_RE =
-  /^(?:(?:domanda|quesito)\s*n?[°º.]?\s*(\d{1,4})\s*[.):\]–-]?\s+|(?:d|q)?\s*(\d{1,4})\s*[.):\]–-]\s*)(.*)$/i
+  /^(?:(?:domanda|quesito)\s*n?[°º.]?\s*(\d{1,4})\s*[.):\]–-]?\s+|(?:d|q)?\s*(\d{1,4})\s*[.):\]–-](?!\d)(?!\s*(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)\b)\s*)(.*)$/i
 const OPTION_RE = new RegExp(String.raw`^(${MARK})?\s*\(?([a-zA-Z])\s*[.):\]–-]\s*(${MARK})?\s*(.+)$`)
 const TRAILING_MARK_RE = /\s*(?:\((?:corretta|esatta|giusta|risposta corretta)\)|\[(?:corretta|esatta)\]|✓|✔|☑|\*)\s*$/i
 const ANSWER_LINE_RE = /^(?:risposta(?:\s+(?:corretta|esatta|giusta))?|soluzione|sol\.?|answer|r)\s*[:.=–-]\s*(.+)$/i
 const EXPLANATION_RE = /^(?:spiegazione|motivazione|commento)\s*:\s*(.*)$/i
 const SECTION_RE = /^(lezione|capitolo|modulo|unit[àa]|sezione)\s+(\d{1,4})\b(.*)$/i
-const PART_RE = /^parte\s+[a-z]\b/i
+const PART_RE = /^parte\s+[a-z](?:\s*[–\-:.]|\s*$)/i
 const FLAG_RE = /\s*\bDA VERIFICARE\b\s*$/
 const KEY_HEADER_RE =
   /^(?:\d+\.\s*)?(?:soluzioni|risposte(?:\s+(?:corrette|esatte))?|chiave(?:\s+(?:delle|di))?\s+risposte.*|correttore|answer\s+key|griglia\s+(?:delle\s+)?(?:risposte|soluzioni))\s*:?\s*$/i
 const END_RE = /^(?:sezione finale|riepilogo delle soluzioni|indice analitico|appendice)\b/i
 const KEY_PAIR_RE = /(\d{1,4})\s*[.):=–-]?\s*([a-zA-Z])(\*?)(?![a-zA-Z])/g
 const SECTION_KEY_LINE_RE = /^[A-Za-z]{1,3}\s*(\d{1,4})\s+((?:\d{1,4}\s*[.):=–-]?\s*[a-zA-Z]\*?\s*)+)$/
+/** Titolo di sezione tutto maiuscolo, come "DIRITTO PENALE". */
+const HEADING_RE = /^[A-ZÀ-Ý][A-ZÀ-Ý'’ ]{5,79}$/
+/** Parole maiuscole ripetute in coda alle righe (intestazioni di pagina incollate al testo, es. "BANCA DATI"). */
+const TAIL_RE = /^(.*[a-zà-ý0-9.,;:)"'»?])\s+((?:[A-ZÀ-Ý]{2,}\s+){1,4}[A-ZÀ-Ý]{2,})$/
+const RULE_RES: Array<[RegExp, string | null]> = [
+  [/risposta\s+(?:indicata\s+)?(?:con\s+)?(?:la\s+)?lettera\s+["“”'«]?\s*([A-E])\s*["“”'»]?\s+è\s+sempre\s+(?:quella\s+)?(?:esatta|corretta|giusta)/i, null],
+  [/(?:la\s+)?prima\s+risposta\s+è\s+sempre\s+(?:quella\s+)?(?:esatta|corretta|giusta)/i, 'A']
+]
+
+/**
+ * Regola dichiarata dal documento, come nelle banche dati dei concorsi:
+ * «La risposta indicata con la lettera "A" è sempre quella esatta».
+ */
+export function detectAnswerRule(pages: PageText[]): string | null {
+  const head = pages
+    .flatMap((p) => p.lines)
+    .slice(0, 400)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+  for (const [re, fixed] of RULE_RES) {
+    const m = re.exec(head)
+    if (m) return (fixed ?? m[1]!).toUpperCase()
+  }
+  return null
+}
+
+const titleCase = (s: string) => {
+  const t = s.trim().replace(/\s+/g, ' ').toLowerCase()
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
 const PAGE_NUMBER_RE = /^(?:pag(?:ina)?\.?\s*)?\d{1,4}(?:\s*(?:\/|di|of)\s*\d{1,4})?$/i
 
 type PartKind = 'multiple' | 'open' | null
@@ -114,14 +149,29 @@ export function stripRepeatedLines(pages: PageText[]): PageText[] {
       if (t.length >= 25 && !looksStructural(t)) global.set(keyOf(t), (global.get(keyOf(t)) ?? 0) + 1)
     }
   }
+  const tails = new Map<string, number>()
+  for (const p of pages) {
+    for (const l of p.lines) {
+      const m = TAIL_RE.exec(l.trim())
+      if (m) tails.set(m[2]!, (tails.get(m[2]!) ?? 0) + 1)
+    }
+  }
+  const tailMin = Math.max(5, Math.ceil(pages.length * 0.3))
+  const strippedTails = new Set([...tails].filter(([, n]) => n >= tailMin).map(([t]) => t))
+  const untail = (l: string) => {
+    if (strippedTails.size === 0) return l
+    const m = TAIL_RE.exec(l.trim())
+    return m && strippedTails.has(m[2]!) ? m[1]! : l
+  }
   return pages.map((p) => ({
     page: p.page,
-    lines: joinSplitSectionHeaders(p.lines).filter((l) => {
+    lines: joinSplitSectionHeaders(p.lines.map(untail)).filter((l) => {
       const t = l.trim()
       if (!t) return false
       if (PAGE_NUMBER_RE.test(t)) return false
       if (/^powered by\b/i.test(t)) return false
       if (pages.length >= 3 && repeated.has(keyOf(t))) return false
+      if (strippedTails.has(t)) return false
       return (global.get(keyOf(t)) ?? 0) < 8
     })
   }))
@@ -177,6 +227,13 @@ const newKey = () => `c${Date.now().toString(36)}${(keySeq++).toString(36)}`
 export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
   const pages = stripRepeatedLines(rawPages)
   const notes: string[] = []
+  const answerRule = detectAnswerRule(rawPages)
+  // Un titolo maiuscolo ripetuto su molte pagine è un'intestazione, non una sezione.
+  const headingCount = new Map<string, number>()
+  for (const p of pages) for (const l of p.lines) if (HEADING_RE.test(l.trim())) headingCount.set(l.trim(), (headingCount.get(l.trim()) ?? 0) + 1)
+  let headingPending = false
+  // Un solo titolo maiuscolo è il titolo del documento: le sezioni servono solo se sono almeno due.
+  const useHeadings = [...headingCount].filter(([h, n]) => n <= 3 && /[A-ZÀ-Ý]{3,}/.test(h)).length >= 2
   const drafts: Draft[] = []
   const keys = new Map<string, Map<number, KeyEntry>>()
   const addKey = (section: string, entries: Map<number, KeyEntry>) => {
@@ -247,9 +304,25 @@ export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
         lastNumber = 0
         return
       }
-      if (PART_RE.test(line) && line.length <= 80) {
+      // "Parte A" è un titolo solo fuori dal testo di una domanda ("…in parte a privata dimora" non lo è).
+      const curP = current as Draft | null
+      if (PART_RE.test(line) && line.length <= 80 && (!curP || curP.state === 'options')) {
         close()
         part = /aperta/i.test(line) ? 'open' : /multipla|chius/i.test(line) ? 'multiple' : null
+        return
+      }
+      // Titolo di materia in maiuscolo ("DIRITTO PENALE"): prima della prima domanda o dopo le opzioni.
+      const curH = current as Draft | null
+      if (
+        useHeadings &&
+        HEADING_RE.test(line) &&
+        /[A-ZÀ-Ý]{3,}/.test(line) &&
+        (headingCount.get(line) ?? 0) <= 3 &&
+        (!curH || (curH.state === 'options' && curH.options.length >= 2))
+      ) {
+        close()
+        sectionLabel = titleCase(line)
+        headingPending = true
         return
       }
 
@@ -275,15 +348,17 @@ export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
         const isNext = n === lastNumber + 1
         // Una numerazione che riparte da 1 apre una nuova sezione solo nei documenti senza intestazioni
         // di sezione: altrimenti è un elenco numerato dentro una risposta.
-        const isRestart = n === 1 && lastNumber > 0 && !sectionLabel
+        const afterHeading = headingPending && n === 1 && lastNumber > 0
+        const isRestart = (n === 1 && lastNumber > 0 && !sectionLabel) || afterHeading
         const isFirst = lastNumber === 0 && !cur
         if (isNext || isRestart || isFirst) {
           close()
           if (isRestart) {
             anonymousSection++
             sectionKey = `#${anonymousSection}`
-            sectionLabel = ''
+            if (!afterHeading) sectionLabel = ''
           }
+          headingPending = false
           if (isFirst && n !== 1 && drafts.length === 0) notes.push(`La numerazione delle domande inizia da ${n}.`)
           let text = (q[3] ?? '').trim()
           const flagged = FLAG_RE.test(text)
@@ -342,16 +417,39 @@ export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
     notes.push(`Trovata una chiave delle risposte con ${total} voci.`)
   }
   const counter = { unlettered: 0 }
-  const candidates = drafts.map((d) => buildCandidate(d, keys, counter))
+  const candidates = drafts.map((d) => buildCandidate(d, keys, counter, answerRule))
+  if (answerRule) {
+    const used = candidates.filter((c) => c.answerSource === 'document_rule').length
+    notes.push(
+      `Il documento dichiara che la risposta ${answerRule} è sempre quella esatta: la regola è stata applicata a ${used} domande senza altre indicazioni.`
+    )
+  }
+  const sections = [...new Set(candidates.flatMap((c) => (c.source.section ? [c.source.section] : [])))]
+  if (sections.length > 1) notes.push(`Sezioni trovate: ${sections.join(', ')}.`)
   if (counter.unlettered > 0) {
     notes.push(
       `${counter.unlettered} domande hanno opzioni senza lettere: sono state riconosciute come le righe che seguono una domanda terminata con "?" o ":". Le lettere A, B, C… seguono l’ordine del documento.`
     )
   }
-  return { candidates, notes }
+  return { candidates, notes, answerRule, sections }
+}
+
+/**
+ * Opzione incollata alla riga precedente, come "…giudiziariaE) La libertà…": se dentro la riga compare
+ * la lettera attesa seguita da ")", la riga si divide e l'opzione successiva riparte da lì.
+ */
+function splitGluedOption(cur: Draft, line: string): boolean {
+  if (cur.state !== 'options' || cur.options.length === 0) return false
+  const next = String.fromCharCode(65 + cur.options.length)
+  const m = new RegExp(String.raw`^(.*[a-zà-ý.,;:])[\s\x00-\x1f]*(${next})\)\s+(\S.*)$`).exec(line)
+  if (!m || m[1]!.trim().length < 2) return false
+  cur.options[cur.options.length - 1]!.lines.push(m[1]!)
+  cur.options.push({ letter: next, lines: [m[3]!], marked: false })
+  return true
 }
 
 function pushContinuation(cur: Draft, line: string) {
+  if (splitGluedOption(cur, line)) return
   if (cur.state === 'explanation') cur.explanationLines.push(line)
   else if (cur.state === 'answer') cur.answerExtraLines.push(line)
   else if (cur.state === 'options') cur.options[cur.options.length - 1]!.lines.push(line)
@@ -367,7 +465,12 @@ function findKey(keys: Map<string, Map<number, KeyEntry>>, d: Draft): KeyEntry |
   return undefined
 }
 
-function buildCandidate(d: Draft, keys: Map<string, Map<number, KeyEntry>>, counter: { unlettered: number }): ImportCandidate {
+function buildCandidate(
+  d: Draft,
+  keys: Map<string, Map<number, KeyEntry>>,
+  counter: { unlettered: number },
+  answerRule: string | null
+): ImportCandidate {
   const issues: ImportIssue[] = []
   let textLines = d.textLines
   let options: CandidateOption[] = d.options.map((o) => ({
@@ -414,6 +517,9 @@ function buildCandidate(d: Draft, keys: Map<string, Map<number, KeyEntry>>, coun
   if (entry) {
     sources.push({ source: 'answer_key', letters: [letterIndex(entry.letter)], text: '' })
     if (entry.uncertain) d.flagged = true
+  }
+  if (sources.length === 0 && answerRule && options.length >= 2 && letterIndex(answerRule) < options.length) {
+    sources.push({ source: 'document_rule', letters: [letterIndex(answerRule)], text: '' })
   }
 
   const candidate: ImportCandidate = {
@@ -520,5 +626,6 @@ export const SOURCE_LABEL: Record<AnswerSource, string> = {
   inline: 'testo dopo la domanda',
   solutions_file: 'file delle soluzioni',
   csv_column: 'colonna del CSV',
+  document_rule: 'regola del documento',
   none: 'nessuna'
 }

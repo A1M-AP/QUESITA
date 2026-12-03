@@ -516,8 +516,9 @@ function registerIpc(result: OpenResult): void {
     importListRecent: () => imports.listRecent(),
     importUpdate: (id, edits) => imports.update(id, edits),
     importSetCsvRoles: (id, roles) => imports.setCsvRoles(id, roles),
-    importCommit: (id) => {
-      const r = imports.commit(id)
+    importSetAnswerRule: (id, letter) => imports.setAnswerRule(id, letter),
+    importCommit: (id, options) => {
+      const r = imports.commit(id, { splitSections: typeof options === 'object' && options !== null && options.splitSections === true })
       log.info(`Importazione completata: ${r.summary.imported} domande`)
       return r
     },

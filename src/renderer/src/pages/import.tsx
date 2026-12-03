@@ -38,6 +38,7 @@ const SOURCE_LABEL: Record<ImportCandidate['answerSource'], string> = {
   inline: 'testo che segue la domanda',
   solutions_file: 'file delle soluzioni',
   csv_column: 'colonna del CSV',
+  document_rule: 'regola del documento',
   none: ''
 }
 
@@ -314,6 +315,9 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
   const [committing, setCommitting] = useState(false)
   const [commitError, setCommitError] = useState<string | null>(null)
   const [result, setResult] = useState<Awaited<ReturnType<typeof call<'importCommit'>>> | null>(null)
+  const [splitSections, setSplitSections] = useState(true)
+  const [ruleLetter, setRuleLetter] = useState('A')
+  const [ruleBusy, setRuleBusy] = useState(false)
   const version = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const latest = useRef<ImportCandidate[]>([])
@@ -436,6 +440,27 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
     }
   }
 
+  const setRule = async (letter: string | null) => {
+    setRuleBusy(true)
+    try {
+      if (timer.current) {
+        clearTimeout(timer.current)
+        timer.current = null
+        await save()
+      }
+      const v = await call('importSetAnswerRule', batchId, letter)
+      version.current++
+      setView(v)
+      setCandidates(v.draft?.candidates ?? [])
+      latest.current = v.draft?.candidates ?? []
+      toast(letter ? `Risposta ${letter} impostata come esatta dove mancava` : 'Regola tolta')
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setRuleBusy(false)
+    }
+  }
+
   const commit = async () => {
     setCommitting(true)
     setCommitError(null)
@@ -444,7 +469,8 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
         clearTimeout(timer.current)
         await save()
       }
-      const r = await call('importCommit', batchId)
+      const sections = view?.draft?.report.sections ?? []
+      const r = await call('importCommit', batchId, { splitSections: splitSections && sections.length > 1 })
       setResult(r)
       toast(`${plural(r.summary.imported, 'domanda importata', 'domande importate')}`)
     } catch (e) {
@@ -469,9 +495,24 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
             <dt>Senza risposta</dt>
             <dd>{result.summary.withoutAnswer}</dd>
           </dl>
+          {result.panieri.length > 0 && (
+            <>
+              <p>Le domande sono state divise per materia:</p>
+              <ul className="split-result">
+                {result.panieri.map((p) => (
+                  <li key={p.id}>
+                    <button className="link" onClick={() => nav({ page: 'paniere', id: p.id })}>
+                      {p.name}
+                    </button>{' '}
+                    <span className="muted">· {plural(p.count, 'domanda', 'domande')}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <p className="muted">
-            Le risposte sono salvate come <strong>risposta originale</strong> trovata nel documento. La verifica automatica
-            arriverà con la prossima milestone.
+            Le risposte sono salvate come <strong>risposta originale</strong> trovata nel documento. Puoi controllarle nella
+            pagina Verifiche.
           </p>
           <div className="form-actions">
             <button className="btn" onClick={() => nav({ page: 'import' })}><Icon name="fileUp" />
@@ -507,7 +548,7 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
               icon={view.batch.fileKind === 'csv' ? 'csv' : 'file'}
               tone="teal"
               help="importazione"
-              subtitle={`${view.batch.fileKind.toUpperCase()} → ${view.path.course} › ${view.path.subject} › ${view.path.paniere}`}
+              subtitle={`${(view.batch.fileName.split('.').pop() ?? view.batch.fileKind).toUpperCase()} → ${[view.path.course, view.path.subject, view.path.paniere].filter(Boolean).join(' › ')}`}
               actions={
                 <span className={`save-state save-${saveState}`} role="status" aria-live="polite">
                   {saveState === 'saved'
@@ -548,6 +589,49 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                     {addingSolutions ? 'Lettura in corso…' : 'Aggiungi file delle soluzioni'}
                   </button>
                 </div>
+              )}
+              {stats.total > 0 && candidates.some((c) => c.kind === 'multiple_choice') && (
+                <div className="solutions-box rule-box">
+                  <div>
+                    <strong>Risposta sempre nella stessa posizione</strong>
+                    <p className="muted small">
+                      {view.draft!.report.answerRule
+                        ? `Applicata: la risposta ${view.draft!.report.answerRule} è segnata come esatta in tutte le domande senza un’altra indicazione. Nei quiz l’ordine delle opzioni viene comunque mescolato.`
+                        : 'Nelle banche dati dei concorsi spesso la prima risposta (A) è sempre quella esatta. Attivala solo se il tuo file funziona così: vale per le domande senza un’altra risposta.'}
+                    </p>
+                  </div>
+                  {view.draft!.report.answerRule ? (
+                    <button className="btn" onClick={() => void setRule(null)} disabled={ruleBusy}>
+                      <Icon name="close" />
+                      Togli la regola
+                    </button>
+                  ) : (
+                    <div className="rule-actions">
+                      <select aria-label="Lettera sempre esatta" value={ruleLetter} onChange={(e) => setRuleLetter(e.target.value)}>
+                        {['A', 'B', 'C', 'D', 'E'].map((l) => (
+                          <option key={l}>{l}</option>
+                        ))}
+                      </select>
+                      <button className="btn" onClick={() => void setRule(ruleLetter)} disabled={ruleBusy}>
+                        <Icon name="check" />
+                        La risposta {ruleLetter} è sempre esatta
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {(view.draft!.report.sections?.length ?? 0) > 1 && (
+                <fieldset className="kind-switch split-switch">
+                  <legend>Materie trovate: {view.draft!.report.sections!.join(', ')}</legend>
+                  <label className={`chip${splitSections ? ' chip-active' : ''}`}>
+                    <input type="radio" name="split" checked={splitSections} onChange={() => setSplitSections(true)} />
+                    Un paniere per materia
+                  </label>
+                  <label className={`chip${!splitSections ? ' chip-active' : ''}`}>
+                    <input type="radio" name="split" checked={!splitSections} onChange={() => setSplitSections(false)} />
+                    Tutto in “{view.path.paniere}”
+                  </label>
+                </fieldset>
               )}
               {view.draft!.report.pageCount > 0 && (
                 <p className="muted small">{plural(view.draft!.report.pageCount, 'pagina letta', 'pagine lette')}</p>
