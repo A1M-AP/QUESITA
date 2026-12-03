@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: versione 0.14.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore; la 0.13.0 aggiunge impegni ricorrenti con promemoria e scambio .ics, ricerca globale (Ctrl+K), timer di studio, flashcard, note personali, pagina Statistiche, esportazione in PDF ed Excel, simulazione a schermo intero, copia giornaliera su OneDrive e il controllo della voce italiana; la 0.14.0 aggiunge la dashboard personalizzabile, le banche dati dei concorsi (regola «la risposta A è sempre esatta», un paniere per materia, file .txt), i nuovi tentativi automatici quando l'AI cloud è sovraccarica (errore 503) e i file delle lezioni in ordine alfabetico. Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.15.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore; la 0.13.0 aggiunge impegni ricorrenti con promemoria e scambio .ics, ricerca globale (Ctrl+K), timer di studio, flashcard, note personali, pagina Statistiche, esportazione in PDF ed Excel, simulazione a schermo intero, copia giornaliera su OneDrive e il controllo della voce italiana; la 0.14.0 aggiunge la dashboard personalizzabile, le banche dati dei concorsi (regola «la risposta A è sempre esatta», un paniere per materia, file .txt), i nuovi tentativi automatici quando l'AI cloud è sovraccarica (errore 503) e i file delle lezioni in ordine alfabetico; la 0.15.0 aggiunge l'AI integrata (un modello eseguito dentro QUESITA, senza programmi esterni), l'ordine predefinito «AI cloud, poi locale», la dashboard con riquadri da trascinare e ridimensionare, la scelta se applicare la regola «la risposta X è sempre esatta» e un riconoscimento più completo di panieri e file delle soluzioni (opzioni che vanno a capo, lezioni con il titolo su più righe, risposte aperte con elenchi numerati, pagine corte). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -126,6 +126,13 @@ Formati riconosciuti:
   solo se anche il testo della domanda coincide; per le domande aperte la risposta viene separata dal testo
   della domanda. Le spiegazioni finiscono nelle note e le risposte segnalate "DA VERIFICARE" o con `*` restano
   evidenziate. Una risposta già presente non viene mai sostituita: se è diversa, la domanda viene segnalata.
+  Se nel paniere le opzioni non hanno lettere e la loro divisione è incerta (domanda senza `?`, opzioni lunghe
+  che vanno a capo), ma il file delle soluzioni contiene le stesse parole con opzioni A), B), C)…, si usa la
+  divisione del file delle soluzioni (la domanda viene segnalata). Nei documenti con `DOMANDA 01` le righe
+  `1.`, `2.` e `a)`, `b)` dentro le risposte aperte restano parte della risposta; il rimando `pag. N` viene tolto.
+- **Regola «la risposta X è sempre esatta»**: alcune banche dati la dichiarano. In **Impostazioni ›
+  Importazione** scegli se chiederlo ogni volta (predefinito: in cima all'anteprima compare la domanda «Sì,
+  applicala / No»), applicarla da sola o non applicarla mai.
 
 Limiti attuali:
 
@@ -170,20 +177,38 @@ dell'importazione (es. "DA VERIFICARE") sono disponibili solo per le domande imp
 
 ## Intelligenza artificiale
 
-Quattro modalità, in **Impostazioni › Intelligenza artificiale**: *solo controlli locali* (predefinita, nessuna
-AI), *AI locale*, *AI cloud*, *AI locale, poi cloud* (il cloud si usa solo se il servizio locale non risponde).
-Se nessuna AI è disponibile si usano i controlli locali, salvo che tu lo disattivi.
+Quattro modalità, in **Impostazioni › Intelligenza artificiale**: *solo controlli locali* (nessuna AI), *AI
+locale*, *AI cloud*, *AI cloud, poi locale* (predefinita: si usa prima l'AI cloud, se è configurata e risponde,
+poi quella locale, se è disponibile). Se nessuna AI è disponibile si usano i controlli locali, salvo che tu lo
+disattivi. Con la modalità predefinita non parte nulla verso Internet finché non colleghi un servizio cloud con
+chiave e consenso.
 
-### AI locale
+### AI integrata
 
-- Funziona con i servizi che espongono l'API compatibile "Chat Completions" **su questo computer**, come
-  **Ollama** (`http://localhost:11434/v1`) e **LM Studio** (`http://localhost:1234/v1`). QUESITA non li installa e
-  non scarica modelli: installa il programma, scarica un modello e avvialo.
+- Un modello linguistico (file `.gguf`) eseguito **dentro QUESITA** con llama.cpp: niente programmi da
+  installare, niente Internet durante l'uso. Usa la scheda video se c'è (Vulkan), altrimenti il processore; in
+  **Impostazioni › Intelligenza artificiale › AI integrata** puoi forzare il solo processore.
+- **Aggiungi un file .gguf** copia un modello che hai già nella cartella `modelli-ai\` della cartella dati.
+  In alternativa puoi scaricare uno dei modelli consigliati (Qwen3 8B, circa 5 GB, oppure Qwen3 4B, circa 2,5 GB,
+  licenza Apache 2.0) da Hugging Face: il download parte solo quando premi il pulsante, mostra l'avanzamento, si
+  può annullare e il file viene controllato (dimensione e formato) prima di usarlo. In modalità offline il
+  download è bloccato.
+- È il primo servizio locale usato dalle verifiche; **Prova il modello** fa una richiesta di prova. Il modello si
+  carica alla prima richiesta (può volerci qualche decina di secondi) e resta in memoria fino a quando cambi
+  modello o chiudi l'app. Nei log non finiscono prompt né risposte.
+- Requisiti indicativi: per un modello da 8B servono circa 6 GB di memoria video o 8 GB di RAM liberi.
+
+### AI locale (servizi esterni)
+
+- Funziona anche con i servizi che espongono l'API compatibile "Chat Completions" **su questo computer**, come
+  **Ollama** (`http://localhost:11434/v1`) e **LM Studio** (`http://localhost:1234/v1`). QUESITA non li installa:
+  installa il programma, scarica un modello e avvialo.
 - **Cerca AI locale** controlla questi indirizzi e mostra i modelli installati; **Aggiungi** precompila il provider.
   Puoi anche aggiungere a mano un altro servizio su `localhost`.
 - I dati restano sul PC: niente chiave (facoltativa), niente consenso, nessun limite giornaliero e nessuna pausa
-  per le code lunghe. Prima di ogni uso QUESITA verifica che il servizio risponda; se è spento si passa al cloud
-  (modalità combinata) o ai controlli locali.
+  per le code lunghe. Prima di ogni uso QUESITA verifica che il servizio risponda; se è spento si passa al
+  servizio successivo o ai controlli locali. Se l'AI cloud è momentaneamente non disponibile (per esempio errore
+  503), la verifica passa subito all'AI locale.
 - I modelli locali possono essere lenti senza scheda grafica: ogni verifica ha fino a 3 minuti. La qualità
   dipende dal modello scelto; gli esiti seguono le stesse regole del cloud (mai "verificata" senza fonti).
 
@@ -241,8 +266,6 @@ domanda (pulsante "Cerca fonti sul web"). Tutti sono disattivati per impostazion
 - **Wikipedia**: gratuito e senza chiave, nella lingua che scegli.
 - **Brave Search**: ricerca su tutto il web con la tua chiave (piano gratuito con crediti mensili), cifrata come
   le chiavi AI.
-- La ricerca Google programmabile (Custom Search JSON API) non è inclusa: non accetta nuovi clienti e chiude a
-  gennaio 2027.
 - Viene inviato solo il testo della domanda (accorciato), e solo quando premi il pulsante. Niente in modalità
   offline. Limite giornaliero di ricerche (predefinito 50).
 - I risultati sono quelli restituiti dal servizio (titolo, indirizzo https, anteprima): QUESITA non li genera e
@@ -317,11 +340,11 @@ Comandi utili:
 
 `npm run dist:win` produce tre versioni, nessuna richiede diritti di amministratore:
 
-- `release\QUESITA-0.14.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
+- `release\QUESITA-0.15.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
   Start, si avvia in fretta e si disinstalla da Impostazioni di Windows › App. La disinstallazione non cancella i dati.
-- `release\QUESITA-0.14.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.15.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.14.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.15.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Tutte le versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un

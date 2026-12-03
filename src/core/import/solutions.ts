@@ -137,6 +137,11 @@ export function mergeSolutions(candidates: ImportCandidate[], solutions: ImportC
     const before = candidateAnswer(c)
     let found = ''
 
+    // Il paniere ha le opzioni senza lettere e la loro divisione è incerta: se il file delle soluzioni
+    // ha le stesse parole con opzioni ben separate (A, B, C…), si usa la sua divisione.
+    if (adoptStructure(c, sol)) {
+      issue('structure_from_solutions', 'info', 'Testo e opzioni sono stati divisi come nel file delle soluzioni.')
+    }
     if (c.kind === 'multiple_choice') {
       const correct = sol.options.filter((o) => o.isOriginalCorrect)
       const idx = correct.map((o) => c.options.findIndex((co) => sameOption(co.text, o.text)))
@@ -191,6 +196,24 @@ export function mergeSolutions(candidates: ImportCandidate[], solutions: ImportC
   })
   stats.unmatchedSolutions = solutions.filter((s) => !used.has(s)).length
   return { candidates: merged, stats }
+}
+
+// Le lettere interne ("a) …", "b) …") si ignorano: nel paniere possono essere state lette come opzioni.
+const fullText = (text: string, options: Array<{ text: string }>) =>
+  fingerprint([text, ...options.map((o) => o.text)].join(' ').replace(/(^|\s)\(?[a-zA-Z]\)\s/g, ' '))
+
+/** Usa domanda e opzioni del file delle soluzioni quando contengono esattamente le stesse parole del paniere. */
+function adoptStructure(c: ImportCandidate, sol: ImportCandidate): boolean {
+  if (sol.kind !== 'multiple_choice' || sol.options.length < 2 || !sol.options.some((o) => o.isOriginalCorrect)) return false
+  const sameOptions =
+    c.options.length === sol.options.length && c.options.every((o, i) => sameOption(o.text, sol.options[i]!.text))
+  if (sameOptions) return false
+  if (fullText(c.text, c.options) !== fullText(sol.text, sol.options)) return false
+  c.kind = 'multiple_choice'
+  c.text = sol.text
+  c.options = sol.options.map((o) => ({ text: o.text, isOriginalCorrect: false }))
+  c.issues = c.issues.filter((i) => i.code !== 'single_option')
+  return true
 }
 
 /** Confronto delle opzioni; per opzioni fatte solo di simboli ("=", "==") conta il testo esatto. */

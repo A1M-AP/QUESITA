@@ -60,7 +60,12 @@ export interface CloudDeps {
   /** Attesa tra un tentativo e l'altro (sostituibile nei test). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   fetch?: typeof fetch
+  /** AI integrata nell'app (modello .gguf): conta come AI locale, prima dei servizi locali esterni. */
+  builtin?: { ready(): Promise<boolean>; chat: ChatFn; model(): string | null }
 }
+
+/** Provider "virtuale" dell'AI integrata: indirizzo locale, nessuna chiave, nessun limite. */
+export const BUILTIN_PROVIDER_ID = 'integrata'
 
 /** Attese prima di ritentare quando il servizio è sovraccarico (errori 500, 502, 503, 504). */
 export const OVERLOAD_RETRY_DELAYS_MS = [3_000, 8_000]
@@ -138,7 +143,26 @@ export function createCloudAi(deps: CloudDeps) {
     return { ready: missing.length === 0, missing }
   }
 
-  const usable = (scope: AiScope) => deps.settings().aiProviders.filter((p) => scopeOf(p) === scope && providerState(p).ready)
+  const builtinProvider = (): AiProvider | null => {
+    const m = deps.builtin?.model()
+    if (!m) return null
+    return {
+      id: BUILTIN_PROVIDER_ID,
+      name: 'AI integrata',
+      kind: 'openai-compatible',
+      baseUrl: 'http://127.0.0.1/integrata',
+      model: m.replace(/\.gguf$/i, ''),
+      enabled: true,
+      priceInputPerM: 0,
+      priceOutputPerM: 0,
+      consentAt: null
+    } as AiProvider
+  }
+  const usable = (scope: AiScope) => {
+    const list = deps.settings().aiProviders.filter((p) => scopeOf(p) === scope && providerState(p).ready)
+    const b = scope === 'local' ? builtinProvider() : null
+    return b ? [b, ...list] : list
+  }
   const today = () => localDay(now())
   const cloudIds = () => deps.settings().aiProviders.filter((p) => scopeOf(p) === 'cloud').map((p) => p.id)
   /** Il limite giornaliero vale solo per le richieste cloud (quelle che possono costare). */
@@ -158,6 +182,7 @@ export function createCloudAi(deps: CloudDeps) {
   const remainingToday = () => Math.max(0, deps.settings().aiDailyLimit - usedToday())
 
   async function localReachable(p: AiProvider): Promise<boolean> {
+    if (p.id === BUILTIN_PROVIDER_ID) return deps.builtin ? deps.builtin.ready() : false
     const cached = probeCache.get(p.baseUrl)
     if (cached && now().getTime() - cached.at < 15_000) return cached.ok
     const ok = p.kind === 'openai-compatible' ? (await probe(p.baseUrl)).reachable : true
@@ -210,7 +235,8 @@ export function createCloudAi(deps: CloudDeps) {
     if (key === null && scopeOf(p) === 'cloud') throw new AiCallError('auth', 'Chiave non salvata.')
     const day = today()
     try {
-      const res = await chatFor(p, key ?? '')({ system, user, maxTokens: MAX_TOKENS, signal })
+      const chat = p.id === BUILTIN_PROVIDER_ID && deps.builtin ? deps.builtin.chat : chatFor(p, key ?? '')
+      const res = await chat({ system, user, maxTokens: MAX_TOKENS, signal })
       deps.usage.record(day, p.id, { requests: 1, inputTokens: res.inputTokens, outputTokens: res.outputTokens, errors: 0 })
       return res
     } catch (e) {
@@ -267,6 +293,7 @@ export function createCloudAi(deps: CloudDeps) {
     verifier: makeVerifier('cloud'),
     localVerifier: makeVerifier('local'),
     providerState,
+    builtinProvider,
     remainingToday,
     today,
     availability,

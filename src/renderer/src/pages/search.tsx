@@ -37,10 +37,6 @@ export function SearchSettingsSection() {
                 solo il testo della domanda, e solo quando premi “Cerca fonti”. I risultati (titolo, indirizzo, anteprima) sono quelli
                 del servizio: QUESITA non li inventa e non li considera una verifica.
               </p>
-              <p className="banner banner-info small">
-                La ricerca Google programmabile (Custom Search JSON API) non accetta più nuovi clienti e chiude a gennaio 2027, quindi
-                non è inclusa. Le alternative gratuite sono qui sotto.
-              </p>
               {s.offline && <p className="banner banner-info">Modalità offline attiva: la ricerca sul web è disattivata.</p>}
               <ul className="provider-list">
                 {SEARCH_PROVIDERS.map((id) => {

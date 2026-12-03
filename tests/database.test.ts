@@ -150,7 +150,7 @@ describe('impostazioni', () => {
     const { db } = openService(join(t.dir, 'q.sqlite'))
     const store = new SettingsStore(db)
     expect(store.get()).toEqual(DEFAULT_SETTINGS)
-    expect(DEFAULT_SETTINGS.aiMode).toBe('off')
+    expect(DEFAULT_SETTINGS.aiMode).toBe('combined')
     expect(store.update({ theme: 'dark' }).theme).toBe('dark')
     expect(() => store.update({ theme: 'viola' })).toThrow()
     db.prepare("UPDATE app_settings SET value = '{rotto' WHERE key = 'keepBackups'").run()

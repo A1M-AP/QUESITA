@@ -86,10 +86,11 @@ export function createVerificationService(store: VerificationStore, repo: Quesit
   const inputFor = (q: Question) => toVerificationInput(q, store.getImportFlags(q.id))
   const stateAfterJob = (questionId: Id): VerificationState => store.latestVerification(questionId)?.status ?? 'none'
 
-  async function pickVerifier(): Promise<{ verifier: Verifier | null; reasons: string[] }> {
+  async function pickVerifier(skip: Verifier[] = []): Promise<{ verifier: Verifier | null; reasons: string[] }> {
     const reasons: string[] = []
     const list = typeof opts.verifiers === 'function' ? opts.verifiers() : opts.verifiers
     for (const v of list) {
+      if (skip.includes(v)) continue
       const a = await v.availability()
       if (a.available) return { verifier: v, reasons }
       reasons.push(`${v.label}: ${a.reason ?? 'non disponibile'}`)
@@ -184,13 +185,24 @@ export function createVerificationService(store: VerificationStore, repo: Quesit
       store.setQuestionState(job.questionId, 'processing')
 
       const input = inputFor(q)
-      const { verifier, reasons } = await pickVerifier()
-      if (!verifier) {
-        failAttempt(job, `Nessun verificatore disponibile. ${reasons.join('; ')}`)
+      const first = await pickVerifier()
+      if (!first.verifier) {
+        failAttempt(job, `Nessun verificatore disponibile. ${first.reasons.join('; ')}`)
         return true
       }
+      let verifier: Verifier = first.verifier
       try {
-        const raw = await runWithTimeout((signal) => verifier.verify(input, signal))
+        let raw: unknown
+        try {
+          raw = await runWithTimeout((signal) => verifier.verify(input, signal))
+        } catch (e) {
+          // Cloud momentaneamente non disponibile (es. sovraccarico): si prova subito l'AI locale, se c'è.
+          if (!(e instanceof TemporaryVerificationError) || verifier.mode !== 'cloud') throw e
+          const next = await pickVerifier([verifier])
+          if (!next.verifier || next.verifier.mode !== 'local') throw e
+          verifier = next.verifier
+          raw = await runWithTimeout((signal) => verifier.verify(input, signal))
+        }
         const out = verifierOutput.parse(raw)
         store.saveVerification({
           questionId: q.id,

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { call, errorMessage } from '../api'
 import { Icon, IconBadge, type IconName, type Tone } from '../components/icons'
 import { EmptyState, LoadState, PageHeader, Section, formatDate, plural, useLoad, useToast } from '../components/ui'
@@ -549,82 +549,224 @@ function ActivityWidget() {
   )
 }
 
-/** Riquadri della dashboard: l'utente sceglie quali mostrare e in che ordine. */
-const WIDGETS: Array<{ id: string; label: string; half?: boolean }> = [
-  { id: 'hero', label: 'Benvenuto e progressi' },
-  { id: 'counts', label: 'Numeri (corsi, materie, panieri…)' },
-  { id: 'study', label: 'Continua a studiare', half: true },
-  { id: 'agenda', label: 'Agenda', half: true },
-  { id: 'plan', label: 'Piano di studio', half: true },
-  { id: 'activity', label: 'Attività', half: true },
-  { id: 'steps', label: 'Primi passi' },
-  { id: 'subjects', label: 'Materie' },
-  { id: 'panieri', label: 'Panieri' }
+/** Riquadri della dashboard: l'utente sceglie quali mostrare, dove metterli e quanto farli grandi. */
+const WIDGETS: Array<{ id: string; label: string; w: number }> = [
+  { id: 'hero', label: 'Benvenuto e progressi', w: 12 },
+  { id: 'counts', label: 'Numeri (corsi, materie, panieri…)', w: 12 },
+  { id: 'study', label: 'Continua a studiare', w: 7 },
+  { id: 'agenda', label: 'Agenda', w: 5 },
+  { id: 'plan', label: 'Piano di studio', w: 7 },
+  { id: 'activity', label: 'Attività', w: 5 },
+  { id: 'steps', label: 'Primi passi', w: 12 },
+  { id: 'subjects', label: 'Materie', w: 12 },
+  { id: 'panieri', label: 'Panieri', w: 12 }
 ]
-const DEFAULT_LAYOUT = WIDGETS.map((w) => w.id)
+type Cell = { id: string; w: number; h: number | null }
+const COLS = 12
+const MIN_W = 3
+const MIN_H = 120
+const STEP_H = 20
+const DEFAULT_LAYOUT: Cell[] = WIDGETS.map((w) => ({ id: w.id, w: w.w, h: null }))
 const widgetLabel = (id: string) => WIDGETS.find((w) => w.id === id)?.label ?? id
+const defaultW = (id: string) => WIDGETS.find((w) => w.id === id)?.w ?? COLS
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+
+/** Legge la disposizione salvata (anche nel vecchio formato, solo identificativi). */
+export function normalizeLayout(saved: Array<string | Cell> | null | undefined): Cell[] {
+  if (!saved) return DEFAULT_LAYOUT
+  const out: Cell[] = []
+  for (const x of saved) {
+    const c = typeof x === 'string' ? { id: x, w: defaultW(x), h: null } : x
+    if (WIDGETS.some((w) => w.id === c.id) && !out.some((o) => o.id === c.id)) {
+      out.push({ id: c.id, w: clamp(Math.round(c.w), MIN_W, COLS), h: c.h === null ? null : Math.max(MIN_H, c.h) })
+    }
+  }
+  return out
+}
+const sameLayout = (a: Cell[], b: Cell[]) => a.length === b.length && a.every((c, i) => c.id === b[i]!.id && c.w === b[i]!.w && c.h === b[i]!.h)
 
 function CustomDashboard({ widgets }: { widgets: Record<string, ReactNode> }) {
   const toast = useToast()
-  const [layout, setLayout] = useState<string[] | null>(null)
+  const [layout, setLayout] = useState<Cell[] | null>(null)
   const [editing, setEditing] = useState(false)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
+  const [resizing, setResizing] = useState<string | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const latest = useRef<Cell[] | null>(null)
+  latest.current = layout
   useEffect(() => {
     call('getSettings')
-      .then((s) => setLayout((s.dashboardLayout ?? DEFAULT_LAYOUT).filter((id) => DEFAULT_LAYOUT.includes(id))))
+      .then((s) => setLayout(normalizeLayout(s.dashboardLayout)))
       .catch(() => setLayout(DEFAULT_LAYOUT))
   }, [])
   if (!layout) return null
 
-  const save = (next: string[] | null) => {
+  const save = (next: Cell[] | null) => {
     setLayout(next ?? DEFAULT_LAYOUT)
     call('updateSettings', { dashboardLayout: next }).catch((e) => toast(errorMessage(e), 'error'))
   }
+  const ids = layout.map((c) => c.id)
   const move = (id: string, dir: -1 | 1) => {
-    const i = layout.indexOf(id)
+    const i = ids.indexOf(id)
     const j = i + dir
     if (i < 0 || j < 0 || j >= layout.length) return
     const next = [...layout]
     ;[next[i], next[j]] = [next[j]!, next[i]!]
     save(next)
   }
-  const hidden = DEFAULT_LAYOUT.filter((id) => !layout.includes(id))
-  const isDefault = layout.join() === DEFAULT_LAYOUT.join()
-
-  // I riquadri "a metà" vicini stanno affiancati, come prima.
-  const groups: string[][] = []
-  for (const id of layout) {
-    const half = WIDGETS.find((w) => w.id === id)?.half
-    const last = groups.at(-1)
-    if (half && last && WIDGETS.find((w) => w.id === last[0])?.half) last.push(id)
-    else groups.push([id])
+  const moveTo = (id: string, target: string, after: boolean) => {
+    if (id === target) return
+    const cell = layout.find((c) => c.id === id)!
+    const rest = layout.filter((c) => c.id !== id)
+    const k = rest.findIndex((c) => c.id === target)
+    if (k < 0) return
+    rest.splice(after ? k + 1 : k, 0, cell)
+    save(rest)
   }
-  const frame = (id: string) =>
-    editing ? (
-      <div key={id} className="widget-frame">
-        <div className="widget-bar">
+  const resize = (id: string, patch: Partial<Cell>, persist = true) => {
+    const next = layout.map((c) => (c.id === id ? { ...c, ...patch } : c))
+    if (persist) save(next)
+    else setLayout(next)
+  }
+  const hidden = WIDGETS.map((w) => w.id).filter((id) => !ids.includes(id))
+  const isDefault = sameLayout(layout, DEFAULT_LAYOUT)
+
+  /** Trascinando l'angolo: larghezza agganciata alle 12 colonne, altezza a passi di 20 px. */
+  const startResize = (e: ReactPointerEvent<HTMLElement>, cell: Cell) => {
+    const frame = (e.currentTarget as HTMLElement).closest('.dash-cell') as HTMLElement | null
+    const grid = gridRef.current
+    if (!frame || !grid) return
+    e.preventDefault()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0
+    const colW = (grid.clientWidth - gap * (COLS - 1)) / COLS
+    const box = frame.getBoundingClientRect()
+    let last = { w: cell.w, h: cell.h }
+    setResizing(cell.id)
+    const onMove = (ev: PointerEvent) => {
+      const w = clamp(Math.round((ev.clientX - box.left + gap) / (colW + gap)), MIN_W, COLS)
+      const h = Math.max(MIN_H, Math.round((ev.clientY - box.top) / STEP_H) * STEP_H)
+      if (w !== last.w || h !== last.h) {
+        last = { w, h }
+        setLayout((cur) => cur && cur.map((c) => (c.id === cell.id ? { ...c, w, h } : c)))
+      }
+    }
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove)
+      handle.removeEventListener('pointerup', onUp)
+      handle.removeEventListener('pointercancel', onUp)
+      setResizing(null)
+      // Il riquadro mostra la nuova misura durante il trascinamento; si salva al rilascio.
+      setTimeout(() => {
+        if (latest.current) call('updateSettings', { dashboardLayout: latest.current }).catch((err) => toast(errorMessage(err), 'error'))
+      }, 0)
+    }
+    handle.addEventListener('pointermove', onMove)
+    handle.addEventListener('pointerup', onUp)
+    handle.addEventListener('pointercancel', onUp)
+  }
+
+  const cellStyle = (c: Cell): CSSProperties => ({
+    gridColumn: `span ${c.w}`,
+    ...(c.h !== null ? { height: c.h } : {})
+  })
+
+  const frame = (c: Cell) => {
+    const { id } = c
+    if (!editing) {
+      return (
+        <div key={id} className={`dash-cell${c.h !== null ? ' dash-cell-fixed' : ''}`} style={cellStyle(c)}>
+          {widgets[id]}
+        </div>
+      )
+    }
+    const dropHere = drop?.id === id && dragId !== id
+    return (
+      <div
+        key={id}
+        className={`dash-cell widget-frame${dragId === id ? ' widget-dragging' : ''}${dropHere ? (drop!.after ? ' drop-after' : ' drop-before') : ''}${resizing === id ? ' widget-resizing' : ''}`}
+        style={cellStyle(c)}
+        onDragOver={(e) => {
+          if (!dragId || dragId === id) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          const r = e.currentTarget.getBoundingClientRect()
+          // Nella metà destra (o in basso per i riquadri larghi) si inserisce dopo.
+          const after = c.w >= COLS ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2
+          if (drop?.id !== id || drop.after !== after) setDrop({ id, after })
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null) && drop?.id === id) setDrop(null)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          if (dragId && drop) moveTo(dragId, drop.id, drop.after)
+          setDragId(null)
+          setDrop(null)
+        }}
+      >
+        <div
+          className="widget-bar"
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', id)
+            setDragId(id)
+          }}
+          onDragEnd={() => {
+            setDragId(null)
+            setDrop(null)
+          }}
+          title="Trascina per spostare il riquadro"
+        >
+          <span className="widget-grip" aria-hidden="true">
+            ⋮⋮
+          </span>
           <span className="widget-name">{widgetLabel(id)}</span>
-          <button className="btn btn-small btn-ghost" onClick={() => move(id, -1)} disabled={layout[0] === id} aria-label={`Sposta su ${widgetLabel(id)}`} title="Sposta prima">
+          <button className="btn btn-small btn-ghost" onClick={() => move(id, -1)} disabled={ids[0] === id} aria-label={`Sposta prima ${widgetLabel(id)}`} title="Sposta prima">
             <Icon name="up" size={16} />
           </button>
-          <button className="btn btn-small btn-ghost" onClick={() => move(id, 1)} disabled={layout.at(-1) === id} aria-label={`Sposta giù ${widgetLabel(id)}`} title="Sposta dopo">
+          <button className="btn btn-small btn-ghost" onClick={() => move(id, 1)} disabled={ids.at(-1) === id} aria-label={`Sposta dopo ${widgetLabel(id)}`} title="Sposta dopo">
             <Icon name="down" size={16} />
           </button>
-          <button className="btn btn-small btn-ghost" onClick={() => save(layout.filter((x) => x !== id))} aria-label={`Togli ${widgetLabel(id)}`} title="Togli dalla dashboard">
+          <button className="btn btn-small btn-ghost" onClick={() => resize(id, { w: Math.max(MIN_W, c.w - 1) })} disabled={c.w <= MIN_W} aria-label={`Più stretto ${widgetLabel(id)}`} title="Più stretto">
+            <Icon name="minus" size={16} />
+          </button>
+          <button className="btn btn-small btn-ghost" onClick={() => resize(id, { w: Math.min(COLS, c.w + 1) })} disabled={c.w >= COLS} aria-label={`Più largo ${widgetLabel(id)}`} title="Più largo">
+            <Icon name="plus" size={16} />
+          </button>
+          {c.h !== null && (
+            <button className="btn btn-small btn-ghost" onClick={() => resize(id, { h: null })} aria-label={`Altezza automatica ${widgetLabel(id)}`} title="Altezza automatica">
+              <Icon name="expand" size={16} />
+            </button>
+          )}
+          <button className="btn btn-small btn-ghost" onClick={() => save(layout.filter((x) => x.id !== id))} aria-label={`Togli ${widgetLabel(id)}`} title="Togli dalla dashboard">
             <Icon name="close" size={16} />
           </button>
         </div>
         <div className="widget-body">{widgets[id]}</div>
+        <span className="widget-size" aria-hidden="true">
+          {c.w}/{COLS}
+          {c.h !== null ? ` · ${c.h}px` : ''}
+        </span>
+        <span
+          className="widget-resize"
+          onPointerDown={(e) => startResize(e, c)}
+          title="Trascina per ingrandire o rimpicciolire"
+          aria-hidden="true"
+        />
       </div>
-    ) : (
-      <Fragment key={id}>{widgets[id]}</Fragment>
     )
+  }
 
   return (
     <>
       <div className="dash-tools">
         {editing ? (
           <>
-            <button className="btn btn-small" onClick={() => save(null)} disabled={isDefault} title="Torna ai riquadri e all’ordine iniziali">
+            <button className="btn btn-small" onClick={() => save(null)} disabled={isDefault} title="Torna ai riquadri, all’ordine e alle dimensioni iniziali">
               <Icon name="reset" size={16} />
               Ripristina predefinita
             </button>
@@ -634,7 +776,7 @@ function CustomDashboard({ widgets }: { widgets: Record<string, ReactNode> }) {
             </button>
           </>
         ) : (
-          <button className="btn btn-small btn-ghost" onClick={() => setEditing(true)} title="Scegli quali riquadri vedere e in che ordine">
+          <button className="btn btn-small btn-ghost" onClick={() => setEditing(true)} title="Scegli quali riquadri vedere, dove e quanto grandi">
             <Icon name="settings" size={16} />
             Personalizza
           </button>
@@ -644,10 +786,12 @@ function CustomDashboard({ widgets }: { widgets: Record<string, ReactNode> }) {
         <div className="widget-add panel">
           <strong>Riquadri nascosti</strong>
           {hidden.length === 0 ? (
-            <span className="muted small">Sono tutti visibili. Usa ✕ per togliere quelli che non ti servono e le frecce per spostarli.</span>
+            <span className="muted small">
+              Sono tutti visibili. Trascina un riquadro dalla sua barra per spostarlo, dall’angolo in basso a destra per cambiarne la dimensione; ✕ lo toglie.
+            </span>
           ) : (
             hidden.map((id) => (
-              <button key={id} className="btn btn-small" onClick={() => save([...layout, id])}>
+              <button key={id} className="btn btn-small" onClick={() => save([...layout, { id, w: defaultW(id), h: null }])}>
                 <Icon name="plus" size={16} />
                 {widgetLabel(id)}
               </button>
@@ -658,15 +802,9 @@ function CustomDashboard({ widgets }: { widgets: Record<string, ReactNode> }) {
       {layout.length === 0 && !editing && (
         <EmptyState icon="dashboard" title="Dashboard vuota" text="Hai tolto tutti i riquadri: premi Personalizza per aggiungerli di nuovo." />
       )}
-      {groups.map((g) =>
-        g.length > 1 || WIDGETS.find((w) => w.id === g[0])?.half ? (
-          <div key={g.join('-')} className={`bento${editing ? ' bento-editing' : ''}`}>
-            {g.map(frame)}
-          </div>
-        ) : (
-          frame(g[0]!)
-        )
-      )}
+      <div ref={gridRef} className={`dash-grid${editing ? ' dash-grid-editing' : ''}`}>
+        {layout.map(frame)}
+      </div>
     </>
   )
 }

@@ -92,9 +92,11 @@ export function itemsToLines(items: TextItem[]): string[] {
   // Fasce orizzontali separate dai titoli a tutta larghezza: in ognuna, colonna sinistra e poi destra.
   let top = Infinity
   for (const band of [...spanning.map((p) => p.y), -Infinity]) {
-    const inBand = rest.filter((p) => p.y < top && p.y > band)
+    // I frammenti sulla stessa riga di un titolo (es. il numero "01." prima di una domanda lunga) stanno con il titolo.
+    const sameRow = (p: Part, y: number) => Number.isFinite(y) && Math.abs(p.y - y) < p.h / 2
+    const inBand = rest.filter((p) => p.y < top && p.y > band && !sameRow(p, band) && !sameRow(p, top))
     out.push(...rowsToLines(inBand.filter((p) => p.x < split)), ...rowsToLines(inBand.filter((p) => p.x >= split)))
-    const title = spanning.filter((p) => p.y === band)
+    const title = [...spanning.filter((p) => p.y === band), ...rest.filter((p) => sameRow(p, band))]
     if (title.length) out.push(...rowsToLines(title))
     top = band
   }
@@ -135,6 +137,14 @@ export function findGutter(parts: Part[]): number | null {
   const right = parts.filter((p) => !crosses(p, best!.s) && p.x >= best!.s)
   if (rows(left) < 5 || rows(right) < 5) return null
   if (left.length < parts.length * 0.15 || right.length < parts.length * 0.15) return null
+  // Le due colonne devono stare affiancate: righe a destra all'altezza del testo di sinistra e viceversa.
+  // (Un'intestazione in alto a destra e domande corte a sinistra non sono due colonne.)
+  const side = (a: Part[], b: Part[]) => {
+    const lo = Math.min(...b.map((p) => p.y))
+    const hi = Math.max(...b.map((p) => p.y))
+    return new Set(a.filter((p) => p.y >= lo && p.y <= hi).map((p) => Math.round(p.y))).size
+  }
+  if (side(right, left) < 5 || side(left, right) < 5) return null
   return best.s
 }
 

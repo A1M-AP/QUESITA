@@ -325,6 +325,34 @@ export function SettingsPage({ onThemeChange, section }: { onThemeChange: (t: Ap
         </LoadState>
       </Section>
 
+      <Section title="Importazione" icon="upload">
+        <LoadState state={settings}>
+          {(st) => (
+            <div className="settings-block">
+              <fieldset className="kind-switch">
+                <legend>Quando un file dice che la risposta esatta è sempre nella stessa posizione (es. «la risposta A è sempre quella esatta»)</legend>
+                {(
+                  [
+                    ['ask', 'Chiedimelo ogni volta'],
+                    ['auto', 'Applicala da sola'],
+                    ['never', 'Non applicarla mai']
+                  ] as const
+                ).map(([v, label]) => (
+                  <label key={v} className={`chip${st.answerRuleMode === v ? ' chip-active' : ''}`}>
+                    <input type="radio" name="answer-rule" checked={st.answerRuleMode === v} onChange={() => void update({ answerRuleMode: v })} />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <p className="muted small">
+                Vale per le banche dati dei concorsi. Nei file che non lo dichiarano la regola non si applica mai da sola; nell’anteprima
+                puoi sempre attivarla o toglierla a mano.
+              </p>
+            </div>
+          )}
+        </LoadState>
+      </Section>
+
       <Section title="Lettura ad alta voce" icon="volume">
         <VoiceCheck />
       </Section>

@@ -24,6 +24,7 @@ export type IssueCode =
   | 'unlettered_options'
   | 'estimated_split'
   | 'solution_mismatch'
+  | 'structure_from_solutions'
 
 export type IssueSeverity = 'error' | 'warning' | 'info'
 
@@ -99,6 +100,8 @@ export interface DocumentReport {
   notes: string[]
   /** Lettera che il documento dichiara sempre esatta (es. "A"), oppure scelta nell'anteprima. */
   answerRule?: string | null
+  /** Regola dichiarata dal documento ma non applicata (da confermare nell'anteprima). */
+  detectedAnswerRule?: string | null
   /** Sezioni (materie) trovate nel documento, nell'ordine. */
   sections?: string[]
 }

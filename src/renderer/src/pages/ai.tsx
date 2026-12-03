@@ -2,9 +2,10 @@
  * Impostazioni dell'intelligenza artificiale: modalità, provider, chiavi, consenso, limiti e utilizzo.
  * Le chiavi si inseriscono qui ma non tornano mai all'interfaccia: si vedono solo gli ultimi caratteri.
  */
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { AI_MODE_LABEL, AI_MODES, FREE_AI_PRESETS, PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from '../../../core/settings'
 import type { AiOptions, AiStatus, ProviderForm } from '../../../shared/api'
+import type { BuiltinStatus } from '../../../core/ai/builtinModels'
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, Field, LoadState, Modal, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { Icon } from '../components/icons'
@@ -465,6 +466,158 @@ function ProviderCard({
   )
 }
 
+
+const gb = (n: number) => `${(n / 1024 ** 3).toLocaleString('it-IT', { maximumFractionDigits: 1 })} GB`
+
+/** AI integrata: un modello eseguito dentro QUESITA, senza programmi esterni. */
+function BuiltinAiPanel() {
+  const toast = useToast()
+  const [st, setSt] = useState<BuiltinStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [test, setTest] = useState<string | null>(null)
+  const load = useCallback(() => call('builtinAiStatus').then(setSt, () => {}), [])
+  useEffect(() => {
+    void load()
+  }, [load])
+  const downloading = !!st?.download && !st.download.done && !st.download.error
+  useEffect(() => {
+    if (!downloading && st?.engine !== 'loading') return
+    const id = setInterval(() => void load(), 1000)
+    return () => clearInterval(id)
+  }, [downloading, st?.engine, load])
+  const run = async (fn: () => Promise<BuiltinStatus | null>, ok?: string) => {
+    setBusy(true)
+    try {
+      const next = await fn()
+      if (next) setSt(next)
+      if (ok && next) toast(ok)
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!st) return null
+  const d = st.download
+  return (
+    <div className="panel builtin-ai">
+      <div className="builtin-head">
+        <div>
+          <strong>AI integrata</strong>
+          <p className="muted small">
+            Un modello AI che gira dentro QUESITA, senza installare altro e senza Internet: le domande non lasciano il PC. Usa la
+            scheda video se c’è. Viene usata come AI locale (dopo il cloud, se configurato) per le verifiche.
+          </p>
+        </div>
+        <span className={`tag ${st.engine === 'ready' ? 'tag-ok' : st.engine === 'error' ? 'tag-error' : 'tag-muted'}`}>
+          {st.selected
+            ? st.engine === 'ready'
+              ? `Pronta${st.gpu ? ` · scheda video (${st.gpu})` : ' · processore'}`
+              : st.engine === 'loading'
+                ? 'Caricamento del modello…'
+                : st.engine === 'error'
+                  ? 'Errore'
+                  : 'Attiva (si carica al primo uso)'
+            : 'Nessun modello'}
+        </span>
+      </div>
+      {st.engineError && <p className="banner banner-error small">{st.engineError}</p>}
+
+      {st.models.length > 0 && (
+        <ul className="builtin-models">
+          {st.models.map((m) => (
+            <li key={m.file}>
+              <label className="check">
+                <input type="radio" name="builtin-model" checked={st.selected === m.file} onChange={() => void run(() => call('builtinAiSelect', m.file), 'Modello scelto')} />{' '}
+                <span>
+                  <strong>{m.file.replace(/\.gguf$/i, '')}</strong> <span className="muted small">· {gb(m.bytes)}</span>
+                </span>
+              </label>
+              <button className="btn btn-small btn-ghost" disabled={busy} onClick={() => void run(() => call('builtinAiRemove', m.file), 'Modello eliminato')} title="Elimina il file del modello">
+                <Icon name="trash" size={16} />
+              </button>
+            </li>
+          ))}
+          {st.selected && (
+            <li>
+              <label className="check">
+                <input type="radio" name="builtin-model" checked={false} onChange={() => void run(() => call('builtinAiSelect', null), 'AI integrata spenta')} />{' '}
+                <span>Spenta</span>
+              </label>
+            </li>
+          )}
+        </ul>
+      )}
+
+      {d && !d.done && (
+        <div className="builtin-download">
+          <p className="small">
+            {d.error ? d.error : `Download di ${d.file}: ${gb(d.received)} di ${gb(d.total)}`}
+          </p>
+          {!d.error && (
+            <>
+              <div className="progress-line" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, (d.received / Math.max(1, d.total)) * 100)}%` }} />
+              </div>
+              <button className="btn btn-small" onClick={() => void run(() => call('builtinAiCancelDownload'))}>
+                <Icon name="close" size={16} />
+                Annulla
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="builtin-add">
+        {st.recommended
+          .filter((r) => !st.models.some((m) => m.file === r.file))
+          .map((r) => (
+            <div key={r.id} className="builtin-rec">
+              <div>
+                <strong>{r.name}</strong> <span className="muted small">· {gb(r.bytes)} · licenza {r.license}</span>
+                <p className="muted small">{r.note}</p>
+              </div>
+              <button className="btn btn-small" disabled={busy || downloading} onClick={() => void run(() => call('builtinAiDownload', r.id), 'Download avviato')}>
+                <Icon name="download" size={16} />
+                Scarica
+              </button>
+            </div>
+          ))}
+        <div className="builtin-actions">
+          <button className="btn btn-small" disabled={busy} onClick={() => void run(() => call('builtinAiChooseFile'), 'Modello aggiunto')}>
+            <Icon name="fileUp" size={16} />
+            Aggiungi un file .gguf
+          </button>
+          {st.selected && (
+            <button
+              className="btn btn-small"
+              disabled={busy || st.engine === 'loading'}
+              onClick={async () => {
+                setTest('Prova in corso: il primo caricamento del modello può richiedere fino a un minuto…')
+                try {
+                  const r = await call('builtinAiTest')
+                  setTest(r.ok ? `Funziona (${r.model}).` : r.message)
+                } catch (e) {
+                  setTest(errorMessage(e))
+                }
+                void load()
+              }}
+            >
+              <Icon name="play" size={16} />
+              Prova il modello
+            </button>
+          )}
+        </div>
+        {test && <p className="muted small">{test}</p>}
+        <p className="muted small">
+          I modelli si scaricano da Hugging Face (file ufficiali) e vengono salvati nella cartella dati di QUESITA, nella sottocartella
+          «modelli-ai». Puoi usare anche altri modelli in formato GGUF.
+        </p>
+      </div>
+    </div>
+  )
+}
+
 export function AiSettingsSection() {
   const toast = useToast()
   const loaded = useLoad(() => call('aiStatus'), [])
@@ -517,11 +670,12 @@ export function AiSettingsSection() {
           s && (
             <>
               <p className="muted">
-                L’AI valuta la risposta indicata per ogni domanda. Con l’<strong>AI locale</strong> (ad esempio Ollama o LM
-                Studio installati su questo computer) i dati non lasciano il PC; con l’<strong>AI cloud</strong> le domande
+                L’AI valuta la risposta indicata per ogni domanda. Con l’<strong>AI locale</strong> (l’AI integrata qui sotto, oppure
+                Ollama o LM Studio installati su questo computer) i dati non lasciano il PC; con l’<strong>AI cloud</strong> le domande
                 vengono inviate al provider che configuri, con la tua chiave. Il modello non consulta fonti: l’esito resta
                 “verifica parziale” o “da rivedere”, mai “verificata”.
               </p>
+              <BuiltinAiPanel />
               <fieldset className="kind-switch">
                 <legend>Modalità di verifica</legend>
                 {AI_MODES.map((m) => (

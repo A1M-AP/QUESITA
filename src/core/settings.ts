@@ -10,7 +10,7 @@ export const AI_MODE_LABEL: Record<AiMode, string> = {
   off: 'Solo controlli locali',
   local: 'AI locale',
   cloud: 'AI cloud',
-  combined: 'AI locale, poi cloud'
+  combined: 'AI cloud, poi locale'
 }
 export const usesLocalAi = (m: AiMode) => m === 'local' || m === 'combined'
 export const usesCloudAi = (m: AiMode) => m === 'cloud' || m === 'combined'
@@ -117,8 +117,11 @@ export const appSettings = z.object({
   keepBackups: z.number().int().min(1).max(100).default(10),
   /** Coda di verifica in pausa: nessun lavoro viene eseguito finché l'utente non la riprende. */
   verificationPaused: z.boolean().default(false),
-  /** AI disattivata per impostazione predefinita: nessun dato lascia il computer. */
-  aiMode: z.enum(AI_MODES).default('off'),
+  /**
+   * Prima l'AI cloud (se configurata, con chiave e consenso), poi quella locale, poi i controlli locali.
+   * Senza un provider cloud pronto nessun dato lascia il computer.
+   */
+  aiMode: z.enum(AI_MODES).default('combined'),
   aiProviders: z.array(aiProvider).max(10).default([]),
   /** Modalità offline: nessuna richiesta verso Internet, anche se l'AI cloud è configurata. I servizi locali restano usabili. */
   offlineMode: z.boolean().default(false),
@@ -143,11 +146,37 @@ export const appSettings = z.object({
   /** Durata del timer di studio e della pausa, in minuti. */
   timerFocusMinutes: z.number().int().min(1).max(180).default(25),
   timerBreakMinutes: z.number().int().min(1).max(60).default(5),
-  /** Riquadri visibili della dashboard, nell'ordine scelto; null = disposizione predefinita. */
-  dashboardLayout: z.array(z.string().max(40)).max(30).nullable().default(null)
+  /**
+   * Riquadri visibili della dashboard, nell'ordine scelto; null = disposizione predefinita.
+   * Ogni riquadro ha una larghezza in colonne (su 12) e un'altezza in pixel (null = automatica).
+   * Le versioni precedenti salvavano solo gli identificativi: restano validi.
+   */
+  dashboardLayout: z
+    .array(
+      z.union([
+        z.string().max(40),
+        z.object({
+          id: z.string().max(40),
+          w: z.number().int().min(3).max(12),
+          h: z.number().int().min(120).max(2000).nullable()
+        })
+      ])
+    )
+    .max(30)
+    .nullable()
+    .default(null),
+  /** AI integrata: file del modello scelto nella cartella dei modelli (null = spenta). */
+  builtinAiModel: z.string().max(200).nullable().default(null),
+  /** Usa la scheda video se c'è ("auto") oppure solo il processore. */
+  builtinAiGpu: z.enum(['auto', 'cpu']).default('auto'),
+  /**
+   * Regola «la risposta X è sempre quella esatta» dichiarata da un file: chiedere nell'anteprima,
+   * applicarla da sola oppure ignorarla sempre.
+   */
+  answerRuleMode: z.enum(['ask', 'auto', 'never']).default('ask')
 })
 export type AppSettings = z.output<typeof appSettings>
 export const DEFAULT_SETTINGS: AppSettings = appSettings.parse({})
 
 /** Chiavi che la schermata Impostazioni generica non può modificare (hanno metodi dedicati e controlli). */
-export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage', 'remindersSent', 'backupMirrorDir'] as const
+export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage', 'remindersSent', 'backupMirrorDir', 'builtinAiModel'] as const

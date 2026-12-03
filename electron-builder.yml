@@ -7,7 +7,17 @@ directories:
 files:
   - out/**
   - package.json
+  # AI integrata: si includono solo i binari Windows per processore e Vulkan (funziona con le schede NVIDIA, AMD e Intel).
+  # Le varianti CUDA pesano centinaia di MB e non servono; i sorgenti di llama.cpp non si compilano sul PC dell'utente.
+  - "!**/node_modules/@node-llama-cpp/*cuda*/**"
+  - "!**/node_modules/@node-llama-cpp/linux-*/**"
+  - "!**/node_modules/@node-llama-cpp/mac-*/**"
+  - "!**/node_modules/@node-llama-cpp/win-arm64/**"
+  - "!**/node_modules/node-llama-cpp/llama/**"
 asar: true
+asarUnpack:
+  - "**/node_modules/node-llama-cpp/**"
+  - "**/node_modules/@node-llama-cpp/**"
 win:
   icon: resources/icon.png
   target:

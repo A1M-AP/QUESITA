@@ -287,7 +287,7 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
         return { ...c, answerSource: 'document_rule' as const, options: c.options.map((o, i) => ({ ...o, isOriginalCorrect: i === idx })) }
       })
       const candidates = analyzeCandidates(next, store.existingQuestions(batch.paniereId))
-      const saved: ImportDraft = { ...draft, candidates, report: { ...draft.report, answerRule: rule } }
+      const saved: ImportDraft = { ...draft, candidates, report: { ...draft.report, answerRule: rule, detectedAnswerRule: null } }
       store.saveDraft(batch.id, saved)
       return view(batch, saved)
     },

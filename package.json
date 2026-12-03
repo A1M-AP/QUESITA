@@ -1,6 +1,6 @@
 {
   "name": "quesita",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "QUESITA: panieri universitari, quiz e preparazione agli esami. Preparati. Esercitati. Supera.",
   "license": "Apache-2.0",
@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.16.0",
+    "node-llama-cpp": "3.22.4",
     "pdfjs-dist": "6.5.438",
     "zod": "4.6.7"
   },

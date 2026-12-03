@@ -561,36 +561,29 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
             />
 
             <div className="report">
-              <dl className="stats">
-                {[
-                  ['Trovate', stats.total],
-                  ['Selezionate', stats.included],
-                  ['Con avvisi', stats.withIssues],
-                  ['Senza risposta', stats.noAnswer],
-                  ['Già presenti', stats.duplicates]
-                ].map(([label, value]) => (
-                  <div key={label} className="stat">
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {view.batch.fileKind === 'pdf' && (
-                <div className="solutions-box">
+              {view.draft!.report.detectedAnswerRule && (
+                <div className="banner banner-warn rule-ask" role="alert">
                   <div>
-                    <strong>File delle soluzioni</strong>
-                    <p className="muted small">
-                      Se hai un documento con le risposte di questo paniere (PDF o testo), aggiungilo: le risposte vengono
-                      associate per lezione e numero di domanda, controllando che il testo coincida. Le risposte già
-                      presenti non vengono mai sostituite.
+                    <strong>Il file dice che la risposta {view.draft!.report.detectedAnswerRule} è sempre quella esatta.</strong>
+                    <p className="small">
+                      Succede nelle banche dati dei concorsi. Se vale per questo file, la risposta {view.draft!.report.detectedAnswerRule} viene segnata
+                      come esatta in {plural(candidates.filter((c) => c.kind === 'multiple_choice' && c.answerSource === 'none').length, 'domanda', 'domande')} senza altra
+                      indicazione. Puoi cambiare il comportamento predefinito nelle Impostazioni.
                     </p>
                   </div>
-                  <button className="btn" onClick={() => void addSolutions()} disabled={addingSolutions}><Icon name="fileUp" />
-                    {addingSolutions ? 'Lettura in corso…' : 'Aggiungi file delle soluzioni'}
-                  </button>
+                  <div className="rule-actions">
+                    <button className="btn btn-primary" onClick={() => void setRule(view.draft!.report.detectedAnswerRule!)} disabled={ruleBusy}>
+                      <Icon name="check" />
+                      Sì, applicala
+                    </button>
+                    <button className="btn" onClick={() => void setRule(null)} disabled={ruleBusy}>
+                      <Icon name="close" />
+                      No
+                    </button>
+                  </div>
                 </div>
               )}
-              {stats.total > 0 && candidates.some((c) => c.kind === 'multiple_choice') && (
+              {!view.draft!.report.detectedAnswerRule && candidates.some((c) => c.kind === 'multiple_choice') && (
                 <div className="solutions-box rule-box">
                   <div>
                     <strong>Risposta sempre nella stessa posizione</strong>
@@ -618,6 +611,35 @@ export function ImportReviewPage({ batchId }: { batchId: string }) {
                       </button>
                     </div>
                   )}
+                </div>
+              )}
+              <dl className="stats">
+                {[
+                  ['Trovate', stats.total],
+                  ['Selezionate', stats.included],
+                  ['Con avvisi', stats.withIssues],
+                  ['Senza risposta', stats.noAnswer],
+                  ['Già presenti', stats.duplicates]
+                ].map(([label, value]) => (
+                  <div key={label} className="stat">
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {view.batch.fileKind === 'pdf' && (
+                <div className="solutions-box">
+                  <div>
+                    <strong>File delle soluzioni</strong>
+                    <p className="muted small">
+                      Se hai un documento con le risposte di questo paniere (PDF o testo), aggiungilo: le risposte vengono
+                      associate per lezione e numero di domanda, controllando che il testo coincida. Le risposte già
+                      presenti non vengono mai sostituite.
+                    </p>
+                  </div>
+                  <button className="btn" onClick={() => void addSolutions()} disabled={addingSolutions}><Icon name="fileUp" />
+                    {addingSolutions ? 'Lettura in corso…' : 'Aggiungi file delle soluzioni'}
+                  </button>
                 </div>
               )}
               {(view.draft!.report.sections?.length ?? 0) > 1 && (

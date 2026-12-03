@@ -5,6 +5,7 @@
 import type { Exam } from '../core/model'
 import type { QuesitaService } from '../core/service'
 import type { AppSettings } from '../core/settings'
+import type { BuiltinStatus } from '../core/ai/builtinModels'
 import type { BackupInfo } from '../db/backups'
 import type { DataPaths } from '../main/paths'
 import type { ImportService } from '../core/import/service'
@@ -112,6 +113,14 @@ export interface AppMethods {
   aiTestProvider(id: string): Promise<{ ok: boolean; message: string; model: string }>
   /** Modelli offerti dal servizio (API compatibili), per scegliere un nome preciso. */
   aiListModels(id: string): Promise<string[]>
+  /** AI integrata (modello .gguf eseguito dentro l'app). */
+  builtinAiStatus(): Promise<BuiltinStatus>
+  builtinAiChooseFile(): Promise<BuiltinStatus | null>
+  builtinAiDownload(id: string): Promise<BuiltinStatus>
+  builtinAiCancelDownload(): Promise<BuiltinStatus>
+  builtinAiSelect(file: string | null): Promise<BuiltinStatus>
+  builtinAiRemove(file: string): Promise<BuiltinStatus>
+  builtinAiTest(): Promise<{ ok: boolean; message: string; model: string }>
   /** Servizi AI locali rilevati su questo computer e modelli installati. */
   aiDiscoverLocal(): Promise<Array<{ name: string; baseUrl: string; reachable: boolean; models: string[] }>>
   quizCreate(input: NewQuizInput): QuizView

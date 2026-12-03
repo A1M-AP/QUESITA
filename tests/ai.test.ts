@@ -485,3 +485,53 @@ describe('elenco dei modelli', () => {
     expect(seen[0]![1]).toEqual({ Authorization: 'Bearer chiave-0001' })
   })
 })
+
+describe('AI integrata', () => {
+  it('è il primo servizio locale e risponde senza chiave né Internet', async () => {
+    const t = tempDir()
+    const { db } = openDatabase(join(t.dir, 'q.sqlite'))
+    cleanups.push(() => {
+      db.close()
+      t.cleanup()
+    })
+    const settings = new SettingsStore(db)
+    settings.update({ aiMode: 'local', aiProviders: [] })
+    let calls = 0
+    const builtinChat: ChatFn = async () => {
+      calls++
+      return { text: ANSWER, model: 'qwen3-8b', inputTokens: 50, outputTokens: 20, refused: false, truncated: false }
+    }
+    let model: string | null = null
+    const cloud = createCloudAi({
+      settings: () => settings.get(),
+      secrets: memorySecrets({}),
+      usage: new SqliteAiUsageStore(db),
+      isOnline: () => false,
+      chat: () => {
+        throw new Error('nessun servizio esterno')
+      },
+      builtin: { ready: async () => model !== null, chat: builtinChat, model: () => model },
+      now: () => new Date('2026-12-02T10:00:00'),
+      sleep: async () => {}
+    })
+    expect(await cloud.localVerifier.availability()).toMatchObject({ available: false })
+    model = 'Qwen3-8B-Q4_K_M.gguf'
+    expect(await cloud.localVerifier.availability()).toEqual({ available: true })
+    expect(cloud.builtinProvider()?.model).toBe('Qwen3-8B-Q4_K_M')
+    await cloud.localVerifier.verify(
+      {
+        questionId: 'q1',
+        kind: 'multiple_choice',
+        text: 'Quale è la capitale d’Italia?',
+        options: [
+          { letter: 'A', text: 'Milano', isOriginalCorrect: false },
+          { letter: 'B', text: 'Roma', isOriginalCorrect: true }
+        ],
+        originalAnswer: 'B',
+        importFlags: []
+      },
+      new AbortController().signal
+    )
+    expect(calls).toBe(1)
+  })
+})

@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest'
+import { joinWrappedLines, parseDocumentText, withoutAnswerRule } from '../src/core/import/textParser'
+import { mergeSolutions } from '../src/core/import/solutions'
+
+const page = (n: number, lines: string[]) => ({ page: n, lines })
+const header = ['Set Domande: MATERIA DI PROVA', 'Docente: Nome Cognome']
+const footer = (n: number) => `© Ateneo di prova - Data Stampa 01/01/2020 - ${n}/9`
+
+describe('opzioni senza lettere che vanno a capo', () => {
+  it('unisce la riga piena senza punto finale alla successiva in minuscolo', () => {
+    const full = 'stabilire se il sistema di gestione è conforme a quanto pianificato e ai requisiti della norma di riferimento ed è'
+    expect(joinWrappedLines([full, 'stato attuato e mantenuto aggiornato.', 'Nessuna delle precedenti'], 100)).toEqual([
+      `${full} stato attuato e mantenuto aggiornato.`,
+      'Nessuna delle precedenti'
+    ])
+    // Una riga piena che finisce con il punto, o seguita da una maiuscola, chiude l'opzione.
+    expect(joinWrappedLines([`${full} fine.`, 'tutti gli altri'], 100)).toHaveLength(2)
+    expect(joinWrappedLines([full, 'La seconda opzione'], 100)).toHaveLength(2)
+  })
+
+  it('in un paniere riconosce 4 opzioni anche quando le righe lunghe vanno a capo', () => {
+    const wide = 'w'.repeat(150)
+    const lines = [...header, 'Lezione 001']
+    for (let q = 1; q <= 6; q++) {
+      lines.push(`0${q}. Domanda numero ${q} del paniere di prova?`)
+      lines.push(`prima parte dell'opzione A ${wide} che continua`, 'nella riga sotto.', 'Opzione B.', 'Opzione C.', 'Opzione D.')
+    }
+    const d = parseDocumentText([page(1, [...lines, footer(1)]), page(2, [...header, footer(2)]), page(3, [...header, footer(3)])])
+    expect(d.candidates).toHaveLength(6)
+    for (const c of d.candidates) expect(c.options.map((o) => o.text.slice(-10))).toEqual(['riga sotto.', 'Opzione B.', 'Opzione C.', 'Opzione D.'].map((s) => s.slice(-10)))
+  })
+
+  it('un numero da solo in mezzo alla pagina è un’opzione, non un numero di pagina', () => {
+    const body = ['Lezione 011', '01. Quanti sono i livelli del modello?', '4', '2', '1', '3', '02. Seconda domanda?', 'Sì', 'No']
+    const d = parseDocumentText([page(1, [...header, ...body, footer(1)]), page(2, [...header, footer(2)]), page(3, [...header, footer(3)])])
+    expect(d.candidates[0]!.options.map((o) => o.text)).toEqual(['4', '2', '1', '3'])
+  })
+})
+
+describe('file delle soluzioni con "DOMANDA NN"', () => {
+  const sol = [
+    'Manuale delle soluzioni',
+    'Lezione Requisiti del sistema di gestione per la paniere pag. 5–7 · 2 chiuse · 1 aperte',
+    'qualità',
+    '002',
+    'PARTE A – Domande a risposta multipla',
+    'DOMANDA 01 A quale scopo servono gli strumenti di monitoraggio e pag. 5',
+    'misurazione dei processi?',
+    'A) Per il fatturato.',
+    'B) ✓ Per dimostrare la capacità dei processi.',
+    'C) Per il commercialista.',
+    'SPIEGAZIONE: Servono a dimostrare la capacità dei processi.',
+    'DOMANDA 02 Cosa confronta la matrice di Kraljic? pag. 5',
+    'A) I punti norma.',
+    'B) ✓ La complessità del mercato di fornitura e la rilevanza degli acquisti.',
+    'SPIEGAZIONE: Classifica gli acquisti.',
+    'PARTE B – Domande a risposta aperta',
+    'DOMANDA 03 Elencate le fasi per implementare un sistema di gestione. pag. 6',
+    'Le fasi sono:',
+    '1. Impegno della direzione.',
+    '2. Analisi iniziale.',
+    'a) prima voce dell’elenco',
+    'b) seconda voce dell’elenco'
+  ]
+
+  it('legge la lezione con il titolo su più righe, toglie "pag. N" e non spezza le risposte aperte', () => {
+    const d = parseDocumentText([page(1, sol)])
+    expect(d.candidates).toHaveLength(3)
+    expect(d.candidates.map((c) => c.source.section)).toEqual(['Lezione 002', 'Lezione 002', 'Lezione 002'])
+    expect(d.candidates[0]!.text).toBe('A quale scopo servono gli strumenti di monitoraggio e misurazione dei processi?')
+    expect(d.candidates[0]!.options[1]!.isOriginalCorrect).toBe(true)
+    expect(d.candidates[1]!.text).toBe('Cosa confronta la matrice di Kraljic?')
+    const open = d.candidates[2]!
+    expect(open.kind).toBe('open')
+    expect(open.text).toBe('Elencate le fasi per implementare un sistema di gestione.')
+    expect(open.originalAnswerText).toContain('1. Impegno della direzione.')
+    expect(open.originalAnswerText).toContain('b) seconda voce')
+  })
+
+  it('usa la divisione in opzioni delle soluzioni quando il paniere non è chiaro', () => {
+    const paniere = [
+      'Lezione 002',
+      // Domanda senza "?" né ":": nel paniere le opzioni restano attaccate al testo.
+      '01. Il preposto in caso di violazione degli obblighi',
+      'può essere sanzionato',
+      'nessuna delle altre',
+      'risponde solo il datore di lavoro'
+    ]
+    const solutions = [
+      'Lezione 002',
+      'DOMANDA 01 Il preposto in caso di violazione degli obblighi pag. 9',
+      'A) può essere sanzionato',
+      'B) nessuna delle altre',
+      'C) ✓ risponde solo il datore di lavoro'
+    ]
+    const p = parseDocumentText([page(1, paniere)])
+    expect(p.candidates[0]!.kind).toBe('open')
+    const m = mergeSolutions(p.candidates, parseDocumentText([page(1, solutions)]).candidates)
+    const c = m.candidates[0]!
+    expect(c.kind).toBe('multiple_choice')
+    expect(c.text).toBe('Il preposto in caso di violazione degli obblighi')
+    expect(c.options.map((o) => o.isOriginalCorrect)).toEqual([false, false, true])
+    expect(c.issues.some((i) => i.code === 'structure_from_solutions')).toBe(true)
+    expect(m.stats.answered).toBe(1)
+  })
+
+  it('non cambia la divisione se le parole non coincidono', () => {
+    const p = parseDocumentText([page(1, ['01. Domanda diversa', 'uno', 'due'])])
+    const s = parseDocumentText([page(1, ['DOMANDA 01 Domanda diversa pag. 1', 'A) ✓ tre', 'B) quattro'])])
+    expect(mergeSolutions(p.candidates, s.candidates).candidates[0]!.kind).toBe('open')
+  })
+})
+
+describe('regola "risposta sempre esatta"', () => {
+  it('withoutAnswerRule toglie le risposte assegnate dalla regola e la conserva come rilevata', () => {
+    const lines = ['La risposta indicata con la lettera A è sempre quella esatta.', '1. Prima domanda?', 'A) Uno', 'B) Due', '2. Seconda domanda?', 'A) Tre', 'B) ✓ Quattro']
+    const d = parseDocumentText([page(1, lines)])
+    expect(d.answerRule).toBe('A')
+    expect(d.candidates[0]!.answerSource).toBe('document_rule')
+    const file = { candidates: d.candidates, report: { notes: [...d.notes], answerRule: d.answerRule, detectedAnswerRule: null as string | null } }
+    const out = withoutAnswerRule(file)
+    expect(out.report.answerRule).toBeNull()
+    expect(out.report.detectedAnswerRule).toBe('A')
+    expect(out.report.notes.some((n) => n.startsWith('Il documento dichiara che la risposta'))).toBe(false)
+    expect(out.candidates[0]!.answerSource).toBe('none')
+    expect(out.candidates[0]!.options.some((o) => o.isOriginalCorrect)).toBe(false)
+    // Le risposte segnate nel documento restano.
+    expect(out.candidates[1]!.answerSource).toBe('marked')
+  })
+})
+
+describe('PDF: pagine corte a una colonna', () => {
+  it('non scambia una pagina corta per due colonne e non perde i numeri delle domande', async () => {
+    const { itemsToLines } = await import('../src/main/pdfText')
+    const t = (str: string, x: number, y: number, w: number) => ({ str, transform: [8, 0, 0, 8, x, y], width: w, height: 8 })
+    const items = [
+      t('Set Domande:', 234, 822, 72),
+      t('MATERIA DI PROVA', 309, 822, 249),
+      t('AZIENDALE', 234, 810, 63),
+      t('CORSO DI LAUREA', 234, 794, 278),
+      t('Docente: Nome', 234, 778, 130),
+      t('Lezione 025', 37, 734, 61),
+      t('01.', 37, 717, 9),
+      t('Quale fra i seguenti è una caratteristica obbligatoria della politica per la sicurezza?', 52, 717, 363),
+      t('Sia documentata', 48, 702, 49),
+      t('Sia documentata, attuata e mantenuta attiva', 48, 685, 129),
+      t('Sia divulgata e attivata', 48, 669, 67),
+      t('Nessuna delle risposte indicate', 48, 652, 91),
+      t('02.', 37, 628, 9),
+      t('Quale funzione aziendale ha il compito di definire la politica per la sicurezza?', 52, 628, 324),
+      t("L'organo di vigilanza", 48, 612, 62),
+      t('Il lavoratore', 48, 595, 36),
+      t('I preposti', 48, 579, 28),
+      t("L'alta Direzione", 48, 562, 48),
+      t('© Ateneo - 32/54', 335, 10, 242)
+    ]
+    const lines = itemsToLines(items)
+    expect(lines).toContain('01. Quale fra i seguenti è una caratteristica obbligatoria della politica per la sicurezza?')
+    expect(lines).toContain('02. Quale funzione aziendale ha il compito di definire la politica per la sicurezza?')
+    expect(lines.indexOf('Lezione 025')).toBeGreaterThan(lines.indexOf('Docente: Nome'))
+  })
+})

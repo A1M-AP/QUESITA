@@ -16,6 +16,7 @@ import { quizScore } from '../core/quiz/types'
 import { resolveDataPaths } from './paths'
 import { SqliteImportStore } from '../db/importStore'
 import { createImportService } from '../core/import/service'
+import { withoutAnswerRule } from '../core/import/textParser'
 import { readImportFile, readSolutionsFile } from './importFiles'
 import { answersForExisting } from '../core/import/solutions'
 import { AGENDA_KIND_LABEL } from '../core/model'
@@ -28,6 +29,7 @@ import { basicVerifier } from '../core/verification/basicVerifier'
 import { createRunner, type Runner } from './verificationRunner'
 import { IPC_CHANNEL, type ApiResult, type AppMethods } from '../shared/api'
 import { createSecretStore } from './secretStore'
+import { createBuiltinAi, type BuiltinAi } from './builtinAi'
 import { SqliteQuizStore } from '../db/quizStore'
 import { createQuizService } from '../core/quiz/service'
 import { applyPendingOperation, inspectBackup, scheduleReset, scheduleRestore, type AppliedOperation } from '../db/restore'
@@ -62,6 +64,7 @@ if (!app.requestSingleInstanceLock()) {
 
 let opened: OpenResult | null = null
 let mainWindow: BrowserWindow | null = null
+let builtin: BuiltinAi | null = null
 
 /**
  * Solo per i test automatici: con QUESITA_TEST_SAVE_DIR (cartella assoluta) i salvataggi vanno lì senza finestra,
@@ -156,19 +159,29 @@ function registerIpc(result: OpenResult): void {
   const isPaused = () => settings.get().verificationPaused
   const aiUsage = new SqliteAiUsageStore(db)
   const secrets = createSecretStore(paths.secrets, { allowWeakBackend: !app.isPackaged })
+  builtin = createBuiltinAi({
+    dir: paths.models,
+    selected: () => settings.get().builtinAiModel,
+    gpu: () => settings.get().builtinAiGpu,
+    log,
+    fetch: (url, init) => net.fetch(String(url), init as never)
+  })
+  const builtinAi = builtin
   const cloud = createCloudAi({
     settings: () => settings.get(),
     secrets,
     usage: aiUsage,
-    isOnline: () => net.isOnline()
+    isOnline: () => net.isOnline(),
+    builtin: { ready: () => builtinAi.ready(), chat: builtinAi.chat, model: () => settings.get().builtinAiModel }
   })
   // Verificatori in ordine di preferenza, secondo le impostazioni correnti.
   const verification = createVerificationService(new SqliteVerificationStore(db), repository, {
     verifiers: () => {
       const s = settings.get()
+      // Prima il cloud (se pronto), poi l'AI locale (integrata o servizio sul PC), poi i controlli locali.
       const ai: Verifier[] = []
-      if (usesLocalAi(s.aiMode)) ai.push(cloud.localVerifier)
       if (usesCloudAi(s.aiMode)) ai.push(cloud.verifier)
+      if (usesLocalAi(s.aiMode)) ai.push(cloud.localVerifier)
       if (ai.length === 0) return [basicVerifier]
       return s.aiFallbackToLocal ? [...ai, basicVerifier] : ai
     },
@@ -254,6 +267,13 @@ function registerIpc(result: OpenResult): void {
         file.report.notes.unshift(
           `Questo file è già stato importato in questo paniere il ${new Date(previous.committedAt ?? previous.createdAt).toLocaleDateString('it-IT')}: le domande già presenti sono segnalate come duplicati.`
         )
+      }
+      // La regola «risposta sempre nella stessa posizione» si applica da sola solo se l'utente l'ha scelto.
+      const mode = settings.get().answerRuleMode
+      if (mode !== 'auto') {
+        const stripped = withoutAnswerRule(file)
+        file.candidates = stripped.candidates
+        file.report = mode === 'never' ? { ...stripped.report, detectedAnswerRule: null } : stripped.report
       }
       const view = imports.start({
         paniereId,
@@ -589,6 +609,45 @@ function registerIpc(result: OpenResult): void {
     aiSetConsent: (id, given) => ai.setConsent(id, given),
     aiTestProvider: (id) => ai.testProvider(id),
     aiListModels: (id) => ai.listModels(id),
+    builtinAiStatus: () => builtinAi.status(),
+    builtinAiChooseFile: async () => {
+      const choice = await askOpen({ title: 'Scegli un modello AI (.gguf)', properties: ['openFile'], filters: [{ name: 'Modello GGUF', extensions: ['gguf'] }] })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const file = await builtinAi.addFile(choice.filePaths[0])
+      if (!settings.get().builtinAiModel) settings.update({ builtinAiModel: file })
+      return builtinAi.status()
+    },
+    builtinAiDownload: async (id) => {
+      if (settings.get().offlineMode) throw new UserFacingError('Modalità offline attiva: il download è disattivato.', 'validation')
+      builtinAi.startDownload(String(id), (file) => {
+        if (!settings.get().builtinAiModel) settings.update({ builtinAiModel: file })
+      })
+      return builtinAi.status()
+    },
+    builtinAiCancelDownload: async () => {
+      builtinAi.cancelDownload()
+      return builtinAi.status()
+    },
+    builtinAiSelect: async (file) => {
+      if (file !== null) {
+        const list = await builtinAi.list()
+        if (typeof file !== 'string' || !list.some((m) => m.file === file)) throw new UserFacingError('Modello non trovato.', 'validation')
+      }
+      settings.update({ builtinAiModel: file })
+      await builtinAi.unload()
+      return builtinAi.status()
+    },
+    builtinAiRemove: async (file) => {
+      if (typeof file !== 'string') throw new UserFacingError('Modello non trovato.', 'validation')
+      if (settings.get().builtinAiModel === file) settings.update({ builtinAiModel: null })
+      await builtinAi.remove(file)
+      return builtinAi.status()
+    },
+    builtinAiTest: async () => {
+      const p = cloud.builtinProvider()
+      if (!p) throw new UserFacingError('Scegli prima un modello.', 'validation')
+      return cloud.testProvider(p)
+    },
     aiDiscoverLocal: () => ai.discoverLocal(),
     aiVerifyPending: async () => {
       const n = ai.verifyPending()
@@ -1076,6 +1135,7 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   runner?.stop()
+  void builtin?.dispose()
   try {
     opened?.db.close()
   } catch (e) {
