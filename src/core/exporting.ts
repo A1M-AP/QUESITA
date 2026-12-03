@@ -100,7 +100,9 @@ export function questionsHtml(title: string, questions: ExportQuestion[], opts: 
             : '<div class="lines"></div>'
           : ''
       const note = q.note ? `<p class="note"><b>Nota:</b> ${h(q.note)}</p>` : ''
-      return `<section class="q"><p class="qt"><span class="n">${n + 1}.</span> ${h(q.text)}</p>${opt ? `<ol>${opt}</ol>` : ''}${open}${note}</section>`
+      // Opzioni brevi su due colonne: più domande per pagina.
+      const short = q.options.length > 0 && q.options.every((o) => o.text.length <= 45)
+      return `<section class="q"><p class="qt"><span class="n">${n + 1}.</span> ${h(q.text)}</p>${opt ? `<ol${short ? ' class="two"' : ''}>${opt}</ol>` : ''}${open}${note}</section>`
     })
     .join('\n')
   const key =
@@ -111,15 +113,17 @@ export function questionsHtml(title: string, questions: ExportQuestion[], opts: 
       : ''
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><title>${h(title)}</title>
 <style>
-  @page { size: A4; margin: 16mm 14mm; }
-  body { font: 11pt/1.45 "Segoe UI", Arial, sans-serif; color: #111; }
+  @page { size: A4; margin: 12mm 13mm; }
+  body { margin: 0; font: 10pt/1.35 "Segoe UI", Arial, sans-serif; color: #111; }
   h1 { font-size: 17pt; margin: 0 0 2mm; }
   .meta { color: #555; margin: 0 0 6mm; font-size: 9.5pt; }
-  .q { break-inside: avoid; margin: 0 0 5mm; }
-  .qt { margin: 0 0 1.5mm; font-weight: 600; }
+  .q { break-inside: avoid; margin: 0 0 3.5mm; }
+  .qt { margin: 0 0 1mm; font-weight: 600; }
   .n { color: #555; }
   ol { margin: 0; padding-left: 6mm; list-style: none; }
-  li { margin: 0.6mm 0; }
+  li { margin: 0.3mm 0; }
+  ol.two { columns: 2; column-gap: 6mm; }
+  ol.two li { break-inside: avoid; }
   li b { display: inline-block; width: 5mm; }
   li.ok { font-weight: 700; }
   .ans, .note { margin: 1.5mm 0 0; }

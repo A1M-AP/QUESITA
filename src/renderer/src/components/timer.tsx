@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DashboardSubject } from '../../../shared/api'
 import { call, errorMessage } from '../api'
 import { Icon } from './icons'
-import { Field, useToast } from './ui'
+import { Field, plural, useToast } from './ui'
 
 interface TimerState {
   phase: 'focus' | 'break'
@@ -119,8 +119,8 @@ export function StudyTimer() {
       try {
         if (done.phase === 'focus') {
           await save(done, done.plannedMs)
-          notify('Blocco di studio concluso', `Hai studiato ${Math.round(done.plannedMs / 60_000)} minuti. Ora una pausa di ${breakMin}.`)
-          toast(`Blocco concluso e registrato. Pausa di ${breakMin} minuti`)
+          notify('Blocco di studio concluso', `Hai studiato ${plural(Math.round(done.plannedMs / 60_000), 'minuto', 'minuti')}. Ora una pausa di ${plural(breakMin, 'minuto', 'minuti')}.`)
+          toast(`Blocco concluso e registrato. Pausa di ${plural(breakMin, 'minuto', 'minuti')}`)
           update({ ...done, phase: 'break', plannedMs: breakMin * 60_000, doneMs: 0, runningSince: Date.now(), startedAt: new Date().toISOString() })
         } else {
           notify('Pausa finita', 'Quando vuoi, avvia un nuovo blocco di studio.')
@@ -242,7 +242,7 @@ export function StudyTimer() {
                 </Field>
               <button className="btn btn-primary timer-start" onClick={start}>
                 <Icon name="play" />
-                Avvia {Math.round(focusMin)} minuti
+                Avvia {plural(Math.round(focusMin), 'minuto', 'minuti')}
               </button>
             </>
           )}

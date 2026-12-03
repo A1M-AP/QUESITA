@@ -409,7 +409,7 @@ export function EventDialog({
 }) {
   const toast = useToast()
   const [title, setTitle] = useState(initial?.title ?? '')
-  const [kind, setKind] = useState<AgendaKind>(initial?.kind ?? 'webinar')
+  const [kind, setKind] = useState<AgendaKind>(initial?.kind ?? 'altro')
   // Per una ripetizione si modifica tutta la serie, a partire dal primo giorno.
   const [date, setDate] = useState(initial?.seriesDate ?? initial?.date ?? defaultDate ?? todayIso())
   const [recurrence, setRecurrence] = useState<Recurrence>(initial?.recurrence ?? 'none')

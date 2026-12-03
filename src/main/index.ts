@@ -417,7 +417,8 @@ function registerIpc(result: OpenResult): void {
     const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } })
     try {
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-      return await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true })
+      // I margini li decide la pagina (@page), senza sommare quelli predefiniti.
+      return await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } })
     } finally {
       win.destroy()
     }
