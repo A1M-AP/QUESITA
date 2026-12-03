@@ -18,6 +18,7 @@ import type { SEARCH_PROVIDER_INFO, SearchProviderId, SearchResult, SearchSettin
 import type { NewQuizInput, QuestionFilter, QuizAnswerInput, QuizProgress, QuizSession, QuizSource, QuizView, StudyDay, StudyItem } from '../core/quiz/types'
 import type { AiMode, ProviderKind } from '../core/settings'
 import type { Lesson, LessonInput } from '../core/lessons/service'
+import type { SearchHit, SubjectStats, TimerEntry, WrongQuestion } from '../db/statsStore'
 
 export interface DashboardSubject {
   id: string
@@ -167,6 +168,34 @@ export interface AppMethods {
   paniereApplySolutions(paniereId: string): Promise<{ missing: number; answered: number; unmatched: number; solutions: number } | null>
   /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
+
+  /** Statistiche dal giorno indicato: per materia (con settimane), domande più sbagliate, minuti di studio. */
+  statsOverview(fromDay?: string): { subjects: SubjectStats[]; mostWrong: WrongQuestion[]; minutesByDay: Array<{ day: string; minutes: number }> }
+  questionNoteGet(questionId: string): string
+  /** Testo vuoto = nota eliminata. */
+  questionNoteSet(questionId: string, text: string): void
+  timerSave(input: { subjectId: string | null; label: string; startedAt: string; minutes: number }): TimerEntry
+  timerList(fromDay?: string): TimerEntry[]
+  timerDelete(id: string): void
+  /** Cerca in domande, panieri, corsi, materie, lezioni, esami e impegni. */
+  globalSearch(term: string): SearchHit[]
+  /** Salva l'agenda (ed eventualmente gli esami) in un file .ics. null se annullato. */
+  agendaExportIcs(withExams?: boolean): Promise<string | null>
+  /** Legge un file .ics e aggiunge gli impegni nuovi. null se annullato. */
+  agendaImportIcs(): Promise<{ imported: number; duplicates: number; skipped: number } | null>
+  /** Esporta le domande di un paniere (o di tutti) in PDF o CSV per Excel. null se annullato. */
+  exportQuestions(input: { paniereId?: string | null; format: 'pdf' | 'csv'; withAnswers?: boolean; answersAtEnd?: boolean }): Promise<string | null>
+  /** Esporta lo storico delle sessioni in CSV per Excel. null se annullato. */
+  exportResults(): Promise<string | null>
+  /** Sceglie la cartella in più per le copie (es. OneDrive) e vi salva subito una copia. null se annullato. */
+  backupMirrorChoose(): Promise<AppSettings | null>
+  backupMirrorClear(): AppSettings
+  backupMirrorNow(): BackupInfo | null
+  backupMirrorList(): BackupInfo[]
+  /** Porta una copia della cartella esterna tra le copie di QUESITA, pronta da ripristinare. */
+  backupMirrorImport(name: string): Promise<BackupCheck & { name: string }>
+  /** Schermo intero (simulazione d'esame). Restituisce lo stato attuale. */
+  setFullScreen(on: boolean): boolean
 }
 
 type ServiceApi = { [K in keyof QuesitaService]: QuesitaService[K] }

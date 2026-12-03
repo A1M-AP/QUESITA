@@ -2,7 +2,7 @@ import { call, errorMessage } from '../api'
 import { Icon, IconBadge, type IconName, type Tone } from '../components/icons'
 import { EmptyState, LoadState, PageHeader, Section, formatDate, plural, useLoad, useToast } from '../components/ui'
 import { useNav, type Route } from '../nav'
-import { agendaItems, countdownText, daysFromToday, isoDay, KIND_STYLE, Place, subjectColor, timeText, type AgendaItem } from './exams'
+import { agendaItems, countdownText, nextPerSeries, daysFromToday, isoDay, KIND_STYLE, Place, subjectColor, timeText, type AgendaItem } from './exams'
 import { AGENDA_KIND_LABEL } from '../../../core/model'
 import { ProgressBar, paniereWhere } from './panieri'
 
@@ -314,7 +314,7 @@ function AgendaWidget() {
           const next = upcomingExams[0]
           const d = next ? daysFromToday(next.date!) : null
           const items = agendaItems(exams, events).filter((it) => it.date >= today)
-          const soon = items.filter((it) => daysFromToday(it.date) <= 7 && !(it.type === 'exam' && it.id === next?.id)).slice(0, 4)
+          const soon = nextPerSeries(items.filter((it) => daysFromToday(it.date) <= 7 && !(it.type === 'exam' && it.id === next?.id))).slice(0, 4)
           return (
             <>
               {next && d !== null && (
@@ -481,6 +481,10 @@ function ActivityWidget() {
               <h2>
                 <Icon name="chart" /> Attività
               </h2>
+              <button className="btn btn-small btn-ghost" onClick={() => nav({ page: 'stats' })}>
+                Statistiche
+                <Icon name="forward" size={14} />
+              </button>
             </div>
             <div className="activity-kpis">
               <div>

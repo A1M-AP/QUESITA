@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { QUIZ_SOURCE_LABEL, QUIZ_SOURCES, type QuizSource, type StudyItem } from '../../../core/quiz/types'
 import { STATE_LABEL } from '../../../core/verification/types'
 import { call, errorMessage } from '../api'
+import { PersonalNote } from '../components/note'
 import { Icon } from '../components/icons'
 import { EmptyState, LoadState, PageHeader, plural, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
@@ -397,6 +398,11 @@ export function StudyPage({ paniereId, source: initialSource }: { paniereId?: st
                                 <div className="study-answer">
                                   <p className="muted small">Risposta indicata dalla fonte</p>
                                   <p className="prewrap">{i.referenceAnswer}</p>
+                                </div>
+                              )}
+                              {!hidden && (
+                                <div className="no-print-empty">
+                                  <PersonalNote questionId={i.questionId} initial={i.note} compact />
                                 </div>
                               )}
                             </li>

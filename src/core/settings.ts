@@ -137,10 +137,15 @@ export const appSettings = z.object({
   reminderDays: z.array(z.number().int().min(0).max(60)).max(6).default([7, 3, 1, 0]),
   /** Avvisi già mostrati (per non ripeterli). */
   remindersSent: z.array(z.string().max(120)).max(300).default([]),
-  searchUsage: z.object({ day: z.string().max(10), count: z.number().int().min(0) }).default({ day: '', count: 0 })
+  searchUsage: z.object({ day: z.string().max(10), count: z.number().int().min(0) }).default({ day: '', count: 0 }),
+  /** Cartella in più (es. OneDrive) dove salvare ogni giorno una copia di sicurezza. Si sceglie solo dalla finestra di sistema. */
+  backupMirrorDir: z.string().max(1_000).nullable().default(null),
+  /** Durata del timer di studio e della pausa, in minuti. */
+  timerFocusMinutes: z.number().int().min(1).max(180).default(25),
+  timerBreakMinutes: z.number().int().min(1).max(60).default(5)
 })
 export type AppSettings = z.output<typeof appSettings>
 export const DEFAULT_SETTINGS: AppSettings = appSettings.parse({})
 
 /** Chiavi che la schermata Impostazioni generica non può modificare (hanno metodi dedicati e controlli). */
-export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage', 'remindersSent'] as const
+export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage', 'remindersSent', 'backupMirrorDir'] as const

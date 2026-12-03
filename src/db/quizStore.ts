@@ -48,10 +48,14 @@ export interface QuestionQuery {
   keyword?: string
 }
 
-function sessionExtras(settings: unknown): { timeLimitMinutes: number; scoring: QuizScoring | null } {
-  const v = json<{ timeLimitMinutes?: unknown; scoring?: QuizScoring }>(settings, {})
+function sessionExtras(settings: unknown): { timeLimitMinutes: number; scoring: QuizScoring | null; flashcards: boolean } {
+  const v = json<{ timeLimitMinutes?: unknown; scoring?: QuizScoring; flashcards?: unknown }>(settings, {})
   const t = Number(v.timeLimitMinutes)
-  return { timeLimitMinutes: Number.isFinite(t) && t > 0 ? t : 0, scoring: v.scoring && typeof v.scoring === 'object' ? v.scoring : null }
+  return {
+    timeLimitMinutes: Number.isFinite(t) && t > 0 ? t : 0,
+    scoring: v.scoring && typeof v.scoring === 'object' ? v.scoring : null,
+    flashcards: v.flashcards === true
+  }
 }
 
 export class SqliteQuizStore implements QuizStore {
@@ -111,6 +115,18 @@ export class SqliteQuizStore implements QuizStore {
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500)
       for (const r of this.all(`SELECT question_id FROM question_marks WHERE question_id IN (${chunk.map(() => '?').join(', ')})`, ...chunk)) out.add(String(r.question_id))
+    }
+    return out
+  }
+
+  notesAmong(ids: Id[]): Map<Id, string> {
+    const out = new Map<Id, string>()
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500)
+      if (!chunk.length) continue
+      for (const r of this.all(`SELECT question_id, text FROM question_notes WHERE question_id IN (${chunk.map(() => '?').join(', ')})`, ...chunk)) {
+        out.set(String(r.question_id), String(r.text))
+      }
     }
     return out
   }

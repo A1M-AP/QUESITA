@@ -5,7 +5,7 @@ online con account, sincronizzazione e piani. **Nessuna di queste funzioni SaaS 
 attuale è solo desktop e salva tutto sul computer dell'utente. Qui sono descritti i confini già presenti, cosa
 manca, cosa andrebbe cambiato e in che ordine.
 
-Stato di riferimento: versione 0.12.0, schema dati v7.
+Stato di riferimento: versione 0.13.0, schema dati v8.
 
 ## 1. Cosa è già separato
 

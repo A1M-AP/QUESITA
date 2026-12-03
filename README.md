@@ -5,7 +5,7 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: versione 0.12.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore. Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.13.0. Tutte le milestone previste sono completate; la 0.9.0 ha aggiunto lezioni, lettura, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti; la 0.10.0 aggiunge la sezione Panieri separata, il pulsante Indietro, i temi (anche ad alto contrasto), il trascinamento dei file, la lingua della lettura ad alta voce e le guide per impostare l'AI; la 0.11.0 aggiunge le sezioni Esami e Calendario, il menu richiudibile con l'interruttore del tema, la nuova dashboard e un restyling generale; la 0.12.0 aggiunge i panieri senza corso né materia (importazione libera), l'agenda personale nel calendario, il ripasso con ripetizione spaziata, il piano di studio, i promemoria, la pagina Revisione, le statistiche nel tempo e l'installatore; la 0.13.0 aggiunge impegni ricorrenti con promemoria e scambio .ics, ricerca globale (Ctrl+K), timer di studio, flashcard, note personali, pagina Statistiche, esportazione in PDF ed Excel, simulazione a schermo intero, copia giornaliera su OneDrive e il controllo della voce italiana. Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
@@ -19,6 +19,24 @@ risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'
   compaiono nella dashboard; i giorni in cui hai studiato sono segnati nel calendario.
 - **Promemoria**: notifiche di Windows prima degli esami (giorni a scelta) e per gli impegni del giorno, mentre
   QUESITA è aperta. Ogni avviso compare una sola volta.
+- **Impegni ricorrenti** (ogni giorno, settimana, due settimane o mese, fino a una data) e **promemoria con anticipo**
+  a scelta (da "all'inizio" a "1 giorno prima"). **Importa .ics / Esporta .ics** nel Calendario per scambiare
+  l'agenda (con gli esami) con Google Calendar, Outlook o il telefono. Delle regole di ripetizione .ics vengono
+  lette solo quelle equivalenti alle quattro di QUESITA; le altre vengono contate come "non lette".
+- **Ricerca globale (Ctrl+K)**: domande, panieri, corsi, materie, lezioni, esami, impegni e pagine in un'unica casella.
+- **Timer di studio** nella barra in alto: blocchi di concentrazione e pause, con notifica; il tempo viene registrato
+  (anche per materia) e compare nelle statistiche.
+- **Flashcard**: domanda sul fronte, risposta sul retro, "la so / non la so"; le risposte contano per il ripasso
+  spaziato.
+- **Note personali** su ogni domanda ("La tua nota"), separate dalle note della fonte: si vedono in Lettura, nelle
+  flashcard, dopo un errore nei quiz e nel dettaglio della domanda. Modificarle non cambia la domanda né la verifica.
+- **Statistiche** (menu Studio): giorni di fila e record, risposte e tempo per giorno, per ogni materia copertura,
+  domande che sai, andamento settimanale e tempo di studio; domande sbagliate più spesso; preparazione agli esami
+  (domande giuste l'ultima volta, non una previsione del voto).
+- **Esportazione**: domande di un paniere o di tutti in **PDF** (risposte evidenziate, in fondo o assenti) o in
+  **CSV per Excel** (separatore ";" e protezione dalle formule); storico delle sessioni in CSV.
+- **Simulazione realistica**: domande e opzioni mescolate, nessun aiuto fino alla fine (preferite, note e avvisi
+  nascosti), schermo intero facoltativo (F11 / Esc).
 - **Revisione** (menu Contenuti › Revisione): una domanda alla volta, anche da tastiera. "Da rivedere" per confermare
   o correggere le domande segnalate dalla verifica; "Senza risposta" per completarle a mano, con la proposta
   dell'AI se presente, o abbinando al paniere un **file delle soluzioni** (PDF o testo, abbinato per testo).
@@ -50,7 +68,9 @@ risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'
 - **Calendario** in stile iOS: vista mensile con lunedì come primo giorno, puntini sui giorni con esami, oggi in
   rosso, pannello del giorno scelto per aggiungere o togliere esami, doppio clic per aggiungere, frecce e PagSu/PagGiù
   per spostarsi.
-- **Menu richiudibile**: il pulsante accanto al logo lo riduce a sole icone e lo riapre (la scelta resta salvata).
+- **Menu richiudibile**: il pulsante in alto a sinistra (o Ctrl+B) lo riduce a sole icone e lo riapre; i gruppi
+  (Studio, Agenda, Contenuti, Controllo) si chiudono con un clic sul nome. Guida e Impostazioni sono in fondo, accanto
+  all'interruttore del tema.
 - **Indietro** in alto a sinistra (anche Alt+← e il tasto "indietro" del mouse) e interruttore **sole/luna** in basso
   nel menu per passare dal tema chiaro a quello scuro. In Impostazioni › Aspetto, con schede illustrate: come il
   sistema, chiaro, scuro, **alto contrasto**. Anche la barra del titolo di Windows segue il tema.
@@ -61,7 +81,7 @@ risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'
   esportazione e **ripristino** di una copia, **cancellazione dei dati** per categoria o completa.
 - Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore, icone su pulsanti,
   menu e stati di verifica, tema chiaro e scuro.
-- **Guida integrata** (menu Supporto › Guida, oppure tasto **F1** da qualunque pagina): primi passi,
+- **Guida integrata** (icona ? in fondo al menu, oppure tasto **F1** da qualunque pagina): primi passi,
   importazione, verifica, AI, **come impostare l'AI cloud** (creare la chiave API su Gemini, Groq, OpenRouter,
   Anthropic o altri servizi compatibili e collegarla) e **l'AI locale** (Ollama o LM Studio), quiz, copie di
   sicurezza, scorciatoie e domande frequenti. Le pagine principali
@@ -297,11 +317,11 @@ Comandi utili:
 
 `npm run dist:win` produce tre versioni, nessuna richiede diritti di amministratore:
 
-- `release\QUESITA-0.12.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
+- `release\QUESITA-0.13.0-setup.exe`: **installatore** (consigliato). Crea i collegamenti sul Desktop e nel menu
   Start, si avvia in fretta e si disinstalla da Impostazioni di Windows › App. La disinstallazione non cancella i dati.
-- `release\QUESITA-0.12.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.13.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.12.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.13.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Tutte le versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un
@@ -347,6 +367,8 @@ modificarlo: in quel caso usa la versione più recente.
   Impostazioni); le più vecchie vengono eliminate.
 - **Manuale**: Impostazioni › "Crea copia ora". Non viene mai eliminata automaticamente.
 - **Esporta copia…**: salva una copia del database dove preferisci (ad esempio su un disco esterno).
+- **Copia in un'altra cartella** (es. OneDrive, chiavetta): scelta in Impostazioni › Copie di sicurezza, riceve una
+  copia automatica al giorno (stesso numero di copie conservate) e permette di ripristinare da lì.
 - **Pre-migrazione**: creata prima di ogni aggiornamento dello schema. Non viene mai eliminata automaticamente.
 - **Di sicurezza** (`sicurezza-…`): creata in automatico prima di un ripristino o di una cancellazione completa.
 
@@ -428,7 +450,7 @@ Scelte principali:
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
 
-### Modello dati (schema v6)
+### Modello dati (schema v8)
 
 ```
 courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
@@ -437,6 +459,8 @@ questions 1─* verification_jobs (coda)     questions 1─* verifications 1─*
 app_settings (chiave/valore)   ai_usage (giorno, provider: richieste, token, errori)   schema_migrations
 quiz_sessions 1─* quiz_items ─? questions (copia del testo e della risposta al momento della sessione)
 subjects 1─* lessons 1─* lesson_files      questions 1─? question_marks (preferite)   questions 1─? question_progress_resets
+agenda_events (ripetizione, promemoria) ─? subjects   questions 1─? question_notes (nota personale)
+study_sessions (timer di studio) ─? subjects
 ```
 
 `import_batches` conserva le bozze di importazione e il riepilogo di quelle completate. Le domande importate

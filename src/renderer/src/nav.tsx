@@ -14,11 +14,12 @@ export type Route =
   | { page: 'import'; paniereId?: string }
   | { page: 'import-review'; batchId: string }
   | { page: 'verification' }
-  | { page: 'quiz' }
+  | { page: 'quiz'; flashcards?: boolean }
   | { page: 'quiz-session'; id: string }
   | { page: 'study'; paniereId?: string; source?: 'all' | 'due' | 'wrong' | 'unseen' | 'marked' | 'review' }
   | { page: 'review'; tab?: 'review' | 'missing'; paniereId?: string }
-  | { page: 'settings' }
+  | { page: 'settings'; section?: string }
+  | { page: 'stats' }
   | { page: 'calendar'; date?: string }
   | { page: 'exams' }
   | { page: 'guide'; section?: string }

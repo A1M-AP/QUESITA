@@ -56,7 +56,7 @@ describe('migrazione v7: panieri senza materia', () => {
     s6.createQuestion(mcInput('p1', 'Domanda vecchia', 1))
     v6.db.close()
 
-    const v7 = openDatabase(file)
+    const v7 = openDatabase(file, { migrations: MIGRATIONS.filter((m) => m.version <= 7) })
     cleanups.push(() => v7.db.close())
     expect(v7.previousVersion).toBe(6)
     expect(v7.currentVersion).toBe(7)

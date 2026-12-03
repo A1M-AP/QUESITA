@@ -19,6 +19,31 @@ import { call, errorMessage } from '../api'
 import { ConfirmDialog, EmptyState, LoadState, Modal, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
 import { Icon, IconBadge } from '../components/icons'
+import { PersonalNote } from '../components/note'
+
+const FS_KEY = 'quesita.examFullscreen'
+/** Simulazione aperta a schermo intero: alla fine si esce automaticamente. */
+function rememberFullscreen(sessionId: string) {
+  try {
+    sessionStorage.setItem(FS_KEY, sessionId)
+  } catch {
+    // Solo comodità.
+  }
+}
+function takeFullscreen(sessionId: string): boolean {
+  try {
+    return sessionStorage.getItem(FS_KEY) === sessionId
+  } catch {
+    return false
+  }
+}
+function forgetFullscreen() {
+  try {
+    sessionStorage.removeItem(FS_KEY)
+  } catch {
+    // Solo comodità.
+  }
+}
 
 const pct = (n: number, d: number) => (d === 0 ? '—' : n > 0 && n / d < 0.01 ? '<1%' : `${Math.round((n / d) * 100)}%`)
 
@@ -41,6 +66,8 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
     kinds: ['multiple_choice', 'open'],
     ...(preset as object)
   })
+  const [flashcards, setFlashcards] = useState(preset?.flashcards === true)
+  const [fullscreen, setFullscreen] = useState(true)
   const [useScoring, setUseScoring] = useState(false)
   const [scoring, setScoring] = useState({ correct: 1, wrong: 0, blank: 0 })
   const [kw, setKw] = useState('')
@@ -56,7 +83,18 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
     e.preventDefault()
     setBusy(true)
     try {
-      onCreated(await call('quizCreate', { ...form, keyword: form.keyword.trim(), scoring: form.kind === 'exam' && useScoring ? scoring : undefined }))
+      const v = await call('quizCreate', {
+        ...form,
+        kind: flashcards ? 'review' : form.kind,
+        flashcards,
+        keyword: form.keyword.trim(),
+        scoring: form.kind === 'exam' && !flashcards && useScoring ? scoring : undefined
+      })
+      if (form.kind === 'exam' && !flashcards && fullscreen) {
+        rememberFullscreen(v.session.id)
+        await call('setFullScreen', true).catch(() => false)
+      }
+      onCreated(v)
     } catch (err) {
       toast(errorMessage(err), 'error')
     } finally {
@@ -76,17 +114,31 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
           <form className="quiz-form" onSubmit={submit}>
             <fieldset className="kind-switch">
               <legend>Tipo di sessione</legend>
-              {(['practice', 'exam'] as const).map((k) => (
-                <label key={k} className={`chip${form.kind === k ? ' chip-active' : ''}`}>
-                  <input type="radio" name="quiz-kind" checked={form.kind === k} onChange={() => set({ kind: k, feedback: k === 'exam' ? 'end' : 'immediate' })} />
-                  {QUIZ_KIND_LABEL[k]}
-                </label>
-              ))}
+              {(['practice', 'flashcards', 'exam'] as const).map((k) => {
+                const on = k === 'flashcards' ? flashcards : !flashcards && form.kind === k
+                return (
+                  <label key={k} className={`chip${on ? ' chip-active' : ''}`}>
+                    <input
+                      type="radio"
+                      name="quiz-kind"
+                      checked={on}
+                      onChange={() => {
+                        setFlashcards(k === 'flashcards')
+                        if (k !== 'flashcards') set({ kind: k, feedback: k === 'exam' ? 'end' : 'immediate' })
+                        else set({ kind: 'practice', feedback: 'immediate' })
+                      }}
+                    />
+                    {k === 'flashcards' ? 'Flashcard' : QUIZ_KIND_LABEL[k]}
+                  </label>
+                )
+              })}
             </fieldset>
             <p className="muted small">
-              {form.kind === 'exam'
-                ? 'Simulazione d’esame: vedi i risultati solo alla fine (le domande aperte si autovalutano subito). Puoi impostare tempo e punteggio.'
-                : 'Esercitazione: puoi scegliere se vedere la correzione subito o alla fine.'}
+              {flashcards
+                ? 'Flashcard: leggi la domanda, pensa alla risposta, gira la carta e dì se la sapevi. Le carte che non sai tornano presto nel ripasso di oggi.'
+                : form.kind === 'exam'
+                  ? 'Simulazione d’esame: domande e risposte in ordine casuale, nessun aiuto e risultati solo alla fine. Puoi impostare tempo e punteggio.'
+                  : 'Esercitazione: puoi scegliere se vedere la correzione subito o alla fine.'}
             </p>
 
             <div className="field-row">
@@ -120,7 +172,7 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
                   0 = nessun limite
                 </span>
               </div>
-              {form.kind !== 'exam' && (
+              {form.kind !== 'exam' && !flashcards && (
                 <div className="field">
                   <label htmlFor="quiz-feedback">Correzione</label>
                   <select id="quiz-feedback" value={form.feedback} onChange={(e) => set({ feedback: e.target.value as 'immediate' | 'end' })}>
@@ -143,7 +195,12 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
               />
             </div>
 
-            {form.kind === 'exam' && (
+            {form.kind === 'exam' && !flashcards && (
+              <label className="check">
+                <input type="checkbox" checked={fullscreen} onChange={(e) => setFullscreen(e.target.checked)} /> A schermo intero, come in aula (Esc o F11 per uscire)
+              </label>
+            )}
+            {form.kind === 'exam' && !flashcards && (
               <fieldset className="scoring">
                 <legend>
                   <label className="check">
@@ -207,14 +264,15 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
                       set({ paniereIds: e.target.checked ? [...form.paniereIds, b.paniereId] : form.paniereIds.filter((x) => x !== b.paniereId) })
                     }
                   />{' '}
-                  {b.subjectName} › {b.paniereName} <span className="muted small">({plural(b.eligible, 'domanda', 'domande')})</span>
+                  {b.subjectName ? `${b.subjectName} › ` : ''}
+                  {b.paniereName} <span className="muted small">({plural(b.eligible, 'domanda', 'domande')})</span>
                 </label>
               ))}
             </fieldset>
 
             <div className="actions">
               <button className="btn btn-primary" disabled={busy || form.kinds.length === 0}><Icon name="play" />
-                {busy ? 'Preparazione…' : 'Inizia'}
+                {busy ? 'Preparazione…' : flashcards ? 'Inizia con le flashcard' : 'Inizia'}
               </button>
             </div>
           </form>
@@ -224,7 +282,7 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
   )
 }
 
-export function QuizHomePage() {
+export function QuizHomePage({ flashcards }: { flashcards?: boolean } = {}) {
   const nav = useNav()
   const toast = useToast()
   const progress = useLoad(() => call('quizProgress'), [])
@@ -287,6 +345,21 @@ export function QuizHomePage() {
                 <Icon name="zap" />
                 Ripasso di oggi ({c.due})
               </button>
+              <button
+                className="btn"
+                disabled={c.due === 0}
+                title="Le stesse domande del ripasso di oggi, come carte da girare"
+                onClick={async () => {
+                  try {
+                    open(await call('quizCreate', { kind: 'review', source: 'due', count: 20, flashcards: true }))
+                  } catch (e) {
+                    toast(errorMessage(e), 'error')
+                  }
+                }}
+              >
+                <Icon name="flashcard" />
+                Flashcard di oggi
+              </button>
               <button className="btn" disabled={c.wrong === 0} onClick={() => void quick('wrong')}><Icon name="repeat" />
                 Ripassa le sbagliate ({c.wrong})
               </button>
@@ -311,10 +384,31 @@ export function QuizHomePage() {
       </LoadState>
 
       <Section title="Nuova sessione" icon="play">
-        <NewSessionForm onCreated={open} />
+        <NewSessionForm onCreated={open} preset={flashcards ? { flashcards: true } : undefined} />
       </Section>
 
-      <Section title="Sessioni recenti" icon="history">
+      <Section
+        title="Sessioni recenti"
+        icon="history"
+        actions={
+          <button
+            className="btn btn-small"
+            disabled={!sessions.data?.length}
+            title="Salva lo storico delle sessioni in un file da aprire con Excel"
+            onClick={async () => {
+              try {
+                const f = await call('exportResults')
+                if (f) toast('Risultati esportati per Excel')
+              } catch (e) {
+                toast(errorMessage(e), 'error')
+              }
+            }}
+          >
+            <Icon name="csv" size={15} />
+            Esporta per Excel
+          </button>
+        }
+      >
         <LoadState state={sessions}>
           {(list) =>
             list.length === 0 ? (
@@ -485,7 +579,7 @@ function ReferenceWarning({ item }: { item: QuizItemView }) {
   )
 }
 
-function ItemFeedback({ item }: { item: QuizItemView }) {
+function ItemFeedback({ item, hideNote = false }: { item: QuizItemView; hideNote?: boolean }) {
   const nav = useNav()
   if (item.outcome === null && item.referenceAnswer === null) return null
   return (
@@ -515,6 +609,9 @@ function ItemFeedback({ item }: { item: QuizItemView }) {
         </div>
       )}
       <ReferenceWarning item={item} />
+      {item.questionId && (item.note || item.outcome === 'wrong' || !hideNote) && (
+        <PersonalNote key={item.questionId} questionId={item.questionId} initial={item.note} compact />
+      )}
       {item.questionId && (
         <button className="link small" onClick={() => nav({ page: 'question', id: item.questionId! })}>
           Apri la domanda
@@ -633,7 +730,7 @@ function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemVi
         <p className="muted small">
           Domanda {item.position + 1} di {view.items.length} · {item.kind === 'multiple_choice' ? 'scelta multipla' : 'risposta aperta'}
         </p>
-        {item.questionId && <MarkButton questionId={item.questionId} initial={item.marked} />}
+        {item.questionId && view.session.kind !== 'exam' && <MarkButton questionId={item.questionId} initial={item.marked} />}
       </div>
       <h2 id={`q-${item.id}`} className="quiz-question prewrap">
         {item.text}
@@ -711,6 +808,130 @@ function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemVi
   )
 }
 
+/** Flashcard: fronte con la domanda, retro con la risposta; poi "la so" o "non la so". */
+function FlashCard({ view, item, onView, onNext }: { view: QuizView; item: QuizItemView; onView: (v: QuizView) => void; onNext: () => void }) {
+  const toast = useToast()
+  const [flipped, setFlipped] = useState(item.answered)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setFlipped(item.answered), [item.id])
+  const grade = async (ok: boolean) => {
+    if (busy || item.answered) return
+    setBusy(true)
+    try {
+      onView(await call('quizAnswer', view.session.id, item.id, { type: 'open', text: '', selfAssessment: ok ? 'correct' : 'wrong' }))
+      onNext()
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const gradeRef = useRef(grade)
+  gradeRef.current = grade
+  // Spazio gira la carta; dopo averla girata: 1 o → = la so, 2 o ← = non la so.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return
+      if (document.querySelector('dialog[open]')) return
+      if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault()
+        setFlipped((f) => !f)
+      } else if (flipped && !item.answered && (e.key === '1' || e.key === 'ArrowRight')) {
+        e.preventDefault()
+        void gradeRef.current(true)
+      } else if (flipped && !item.answered && (e.key === '2' || e.key === 'ArrowLeft')) {
+        e.preventDefault()
+        void gradeRef.current(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [item.id, flipped, item.answered])
+
+  return (
+    <article className="flash-wrap" aria-labelledby={`fc-${item.id}`}>
+      <p className="muted small">
+        Carta {item.position + 1} di {view.items.length}
+        {item.answered && (
+          <span className={`tag ${OUTCOME_CLASS[item.outcome ?? 'skipped']}`}>
+            {item.outcome === 'correct' ? 'La sapevi' : item.outcome === 'wrong' ? 'Da ripassare' : 'Saltata'}
+          </span>
+        )}
+      </p>
+      <button
+        className={`flashcard${flipped ? ' flipped' : ''}`}
+        onClick={() => setFlipped((f) => !f)}
+        aria-pressed={flipped}
+        aria-label={flipped ? 'Mostra la domanda' : 'Gira la carta e mostra la risposta'}
+      >
+        <span className="flash-face flash-front">
+          <span className="flash-side">Domanda</span>
+          <span id={`fc-${item.id}`} className="flash-text prewrap">
+            {item.text}
+          </span>
+          {item.kind === 'multiple_choice' && (
+            <span className="flash-options">
+              {item.options.map((o) => (
+                <span key={o.letter}>
+                  <b>{o.letter}</b> {o.text}
+                </span>
+              ))}
+            </span>
+          )}
+          <span className="flash-hint">Clic o Spazio per girare</span>
+        </span>
+        <span className="flash-face flash-back">
+          <span className="flash-side">Risposta</span>
+          <span className="flash-q clamp-2">{item.text}</span>
+          {item.kind === 'multiple_choice' ? (
+            <span className="flash-options">
+              {item.options
+                .filter((o) => item.expected?.includes(o.letter))
+                .map((o) => (
+                  <span key={o.letter} className="flash-right">
+                    <b>{o.letter}</b> {o.text}
+                  </span>
+                ))}
+            </span>
+          ) : (
+            <span className="flash-text prewrap">{item.referenceAnswer || '—'}</span>
+          )}
+        </span>
+      </button>
+      {flipped && (
+        <div className="flash-after">
+          <ReferenceWarning item={item} />
+          {item.questionId && <PersonalNote key={item.questionId} questionId={item.questionId} initial={item.note} compact />}
+        </div>
+      )}
+      <div className="actions flash-actions">
+        {!flipped ? (
+          <button className="btn btn-primary" onClick={() => setFlipped(true)}>
+            <Icon name="flashcard" />
+            Gira la carta <kbd>Spazio</kbd>
+          </button>
+        ) : item.answered ? (
+          <button className="btn btn-primary" onClick={onNext}>
+            <Icon name="next" />
+            Avanti
+          </button>
+        ) : (
+          <>
+            <button className="btn btn-danger-soft" disabled={busy} onClick={() => void grade(false)}>
+              <Icon name="thumbDown" />
+              Non la so <kbd>2</kbd>
+            </button>
+            <button className="btn btn-success" disabled={busy} onClick={() => void grade(true)}>
+              <Icon name="thumbUp" />
+              La so <kbd>1</kbd>
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  )
+}
+
 function Results({ view }: { view: QuizView }) {
   const nav = useNav()
   const toast = useToast()
@@ -775,7 +996,7 @@ function Results({ view }: { view: QuizView }) {
                 ))}
               </ul>
             )}
-            <ItemFeedback item={i} />
+            <ItemFeedback item={i} hideNote={i.outcome === 'correct'} />
           </li>
         ))}
       </ol>
@@ -803,11 +1024,43 @@ export function QuizSessionPage({ id }: { id: string }) {
     }
   }
 
+  // Simulazione a schermo intero: si esce alla fine o lasciando la pagina.
+  const [full, setFull] = useState(() => takeFullscreen(id))
+  const finished = !!v?.session.finishedAt
+  useEffect(() => {
+    if (finished && full) {
+      forgetFullscreen()
+      setFull(false)
+      void call('setFullScreen', false).catch(() => false)
+    }
+  }, [finished, full])
+  useEffect(
+    () => () => {
+      if (takeFullscreen(id)) {
+        forgetFullscreen()
+        void call('setFullScreen', false).catch(() => false)
+      }
+    },
+    [id]
+  )
+  // Esc o F11 possono cambiare lo schermo intero: il pulsante segue lo stato reale.
+  useEffect(() => {
+    const sync = () => setFull(window.innerWidth >= screen.width && window.innerHeight >= screen.height)
+    window.addEventListener('resize', sync)
+    return () => window.removeEventListener('resize', sync)
+  }, [])
+  const toggleFull = async () => {
+    const on = await call('setFullScreen', !full).catch(() => full)
+    setFull(on)
+    if (on) rememberFullscreen(id)
+    else forgetFullscreen()
+  }
+
   return (
     <>
       <PageHeader
         title={v?.session.title ?? 'Quiz'}
-        icon={v?.session.kind === 'exam' ? 'trophy' : v?.session.kind === 'review' ? 'repeat' : 'quiz'}
+        icon={v?.session.flashcards ? 'flashcard' : v?.session.kind === 'exam' ? 'trophy' : v?.session.kind === 'review' ? 'repeat' : 'quiz'}
         tone="violet"
         crumbs={[{ label: 'Quiz', onClick: () => nav({ page: 'quiz' }) }]}
         actions={
@@ -823,6 +1076,12 @@ export function QuizSessionPage({ id }: { id: string }) {
                     void finish()
                   }}
                 />
+              )}
+              {v.session.kind === 'exam' && (
+                <button className="btn btn-ghost" onClick={() => void toggleFull()} title={full ? 'Esci dallo schermo intero' : 'Schermo intero, come in aula'}>
+                  <Icon name={full ? 'exitFullscreen' : 'fullscreen'} />
+                  {full ? 'Esci da schermo intero' : 'Schermo intero'}
+                </button>
               )}
               <button className="btn" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}><Icon name="flag" />
                 Termina
@@ -854,7 +1113,18 @@ export function QuizSessionPage({ id }: { id: string }) {
                   </button>
                 ))}
               </nav>
-              <QuestionCard view={v} item={v.items[current]!} onView={setView} />
+              {v.session.flashcards ? (
+                <FlashCard
+                  view={v}
+                  item={v.items[current]!}
+                  onView={setView}
+                  onNext={() => {
+                    if (current < v.items.length - 1) setIndex(current + 1)
+                  }}
+                />
+              ) : (
+                <QuestionCard view={v} item={v.items[current]!} onView={setView} />
+              )}
               <div className="actions quiz-nav">
                 <button className="btn" disabled={current === 0} onClick={() => setIndex(current - 1)}><Icon name="back" />
                   Precedente

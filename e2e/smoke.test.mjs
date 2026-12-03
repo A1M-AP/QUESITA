@@ -90,6 +90,35 @@ test('la pagina del corso mostra materie e panieri', async () => {
   await w.getByRole('heading', { name: 'Panieri' }).waitFor()
 })
 
+test('Ctrl+K cerca e apre una pagina', async () => {
+  await w.keyboard.press('Control+k')
+  const box = w.getByRole('combobox', { name: 'Cerca' })
+  await box.fill('webinar di')
+  await w.locator('.palette-item', { hasText: 'Webinar di prova' }).waitFor()
+  await box.fill('statistiche')
+  await w.keyboard.press('Enter')
+  await w.getByRole('heading', { name: 'Statistiche' }).waitFor()
+})
+
+test('il timer di studio parte e si ferma', async () => {
+  await w.getByRole('button', { name: 'Timer' }).click()
+  await w.getByRole('button', { name: /Avvia \d+ minuti/ }).click()
+  await w.locator('.timer-btn .timer-time').waitFor()
+  await w.locator('.timer-btn').click()
+  await w.getByRole('button', { name: 'Ferma e registra' }).click()
+  await w.locator('.timer-btn .timer-time').waitFor({ state: 'detached' })
+})
+
+test('un impegno settimanale compare in più giorni', async () => {
+  await nav('Calendario')
+  await w.getByRole('button', { name: 'Nuovo impegno' }).first().click()
+  const dlg = w.locator('dialog[open]')
+  await dlg.getByLabel('Titolo').fill('Lezione ricorrente')
+  await dlg.getByLabel('Ripetizione').selectOption('weekly')
+  await dlg.getByRole('button', { name: 'Salva' }).click()
+  await w.locator('.ios-chip', { hasText: 'Lezione ricorrente' }).nth(1).waitFor()
+})
+
 test('nessun errore nella pagina', () => {
   assert.deepEqual(errors, [])
 })

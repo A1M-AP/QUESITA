@@ -11,6 +11,7 @@ import type {
   Id,
   AgendaEvent,
   AgendaKind,
+  Recurrence,
   Paniere,
   PaniereWithPath,
   Question,
@@ -94,6 +95,10 @@ const toAgendaEvent = (r: Row): AgendaEvent => ({
   location: str(r.location),
   notes: str(r.notes),
   subjectId: nullable(r.subject_id),
+  recurrence: (str(r.recurrence) || 'none') as Recurrence,
+  recurrenceUntil: nullable(r.recurrence_until),
+  reminderMinutes: r.reminder_minutes == null ? null : num(r.reminder_minutes),
+  seriesDate: str(r.event_date),
   createdAt: str(r.created_at),
   updatedAt: str(r.updated_at)
 })
@@ -557,14 +562,18 @@ export class SqliteRepository implements QuesitaRepository {
 
   // ----- Agenda -------------------------------------------------------------
 
+  /** Impegni che possono cadere nell'intervallo: singoli nel periodo e serie iniziate prima della fine e non ancora concluse. */
   listAgenda(from: string | null, to: string | null): AgendaEvent[] {
     return this.all(
-      `SELECT * FROM agenda_events WHERE (? IS NULL OR event_date >= ?) AND (? IS NULL OR event_date <= ?)
+      `SELECT * FROM agenda_events
+       WHERE (? IS NULL OR event_date <= ?)
+         AND (? IS NULL OR event_date >= ? OR (recurrence <> 'none' AND (recurrence_until IS NULL OR recurrence_until >= ?)))
        ORDER BY event_date, start_time IS NOT NULL, start_time, title COLLATE NOCASE`,
-      from,
-      from,
       to,
-      to
+      to,
+      from,
+      from,
+      from
     ).map(toAgendaEvent)
   }
 
@@ -577,8 +586,9 @@ export class SqliteRepository implements QuesitaRepository {
     const id = this.newId()
     const now = this.now()
     this.run(
-      `INSERT INTO agenda_events (id, title, kind, event_date, start_time, end_time, location, notes, subject_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO agenda_events (id, title, kind, event_date, start_time, end_time, location, notes, subject_id,
+         recurrence, recurrence_until, reminder_minutes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.title,
       input.kind,
@@ -588,6 +598,9 @@ export class SqliteRepository implements QuesitaRepository {
       input.location,
       input.notes,
       input.subjectId,
+      input.recurrence,
+      input.recurrence === 'none' ? null : input.recurrenceUntil,
+      input.reminderMinutes,
       now,
       now
     )
@@ -597,7 +610,7 @@ export class SqliteRepository implements QuesitaRepository {
   updateAgendaEvent(id: Id, input: ValidAgendaEvent): AgendaEvent | null {
     const changed = this.run(
       `UPDATE agenda_events SET title = ?, kind = ?, event_date = ?, start_time = ?, end_time = ?, location = ?, notes = ?,
-       subject_id = ?, updated_at = ? WHERE id = ?`,
+       subject_id = ?, recurrence = ?, recurrence_until = ?, reminder_minutes = ?, updated_at = ? WHERE id = ?`,
       input.title,
       input.kind,
       input.date,
@@ -606,6 +619,9 @@ export class SqliteRepository implements QuesitaRepository {
       input.location,
       input.notes,
       input.subjectId,
+      input.recurrence,
+      input.recurrence === 'none' ? null : input.recurrenceUntil,
+      input.reminderMinutes,
       this.now(),
       id
     )

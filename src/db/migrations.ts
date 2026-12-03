@@ -324,6 +324,35 @@ export const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX idx_agenda_events_date ON agenda_events(event_date, start_time);
     `
+  },
+  {
+    version: 8,
+    name: 'impegni ricorrenti e con promemoria; note personali sulle domande; sessioni del timer di studio',
+    sql: `
+      ALTER TABLE agenda_events ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'none'
+        CHECK (recurrence IN ('none', 'daily', 'weekly', 'biweekly', 'monthly'));
+      -- Ultimo giorno della serie (compreso); NULL = senza fine.
+      ALTER TABLE agenda_events ADD COLUMN recurrence_until TEXT;
+      -- Minuti di anticipo del promemoria; NULL = nessun promemoria.
+      ALTER TABLE agenda_events ADD COLUMN reminder_minutes INTEGER;
+
+      -- Nota personale dell'utente su una domanda (distinta dalle note della fonte).
+      CREATE TABLE question_notes (
+        question_id TEXT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      -- Tempo di studio registrato con il timer.
+      CREATE TABLE study_sessions (
+        id TEXT PRIMARY KEY,
+        subject_id TEXT REFERENCES subjects(id) ON DELETE SET NULL,
+        label TEXT NOT NULL DEFAULT '',
+        started_at TEXT NOT NULL,
+        minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 600)
+      );
+      CREATE INDEX idx_study_sessions_started ON study_sessions(started_at);
+    `
   }
 ]
 

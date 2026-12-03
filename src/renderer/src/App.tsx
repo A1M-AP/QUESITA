@@ -16,6 +16,9 @@ import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/struc
 import { PanieriPage } from './pages/panieri'
 import { CalendarPage, ExamsPage } from './pages/exams'
 import { ReviewPage } from './pages/review'
+import { StatsPage } from './pages/stats'
+import { CommandPalette, type Command } from './components/palette'
+import { StudyTimer } from './components/timer'
 
 interface NavItem {
   label: string
@@ -32,6 +35,12 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { label: 'Dashboard', icon: 'dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
       { label: 'Quiz e ripasso', icon: 'quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] },
       { label: 'Lettura', icon: 'bookCheck', route: { page: 'study' }, match: ['study'] },
+      { label: 'Statistiche', icon: 'chart', route: { page: 'stats' }, match: ['stats'] }
+    ]
+  },
+  {
+    label: 'Agenda',
+    items: [
       { label: 'Calendario', icon: 'calendar', route: { page: 'calendar' }, match: ['calendar'] },
       { label: 'Esami', icon: 'exam', route: { page: 'exams' }, match: ['exams'] }
     ]
@@ -42,19 +51,43 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { label: 'Corsi e materie', icon: 'course', route: { page: 'courses' }, match: ['courses', 'course', 'subject'] },
       { label: 'Panieri', icon: 'layers', route: { page: 'panieri' }, match: ['panieri', 'paniere', 'new-question'] },
       { label: 'Domande', icon: 'question', route: { page: 'questions' }, match: ['questions', 'question', 'edit-question'] },
-      { label: 'Importa', icon: 'upload', route: { page: 'import' }, match: ['import', 'import-review'] },
-      { label: 'Revisione', icon: 'review', route: { page: 'review' }, match: ['review'] },
-      { label: 'Verifiche', icon: 'verify', route: { page: 'verification' }, match: ['verification'] }
+      { label: 'Importa', icon: 'upload', route: { page: 'import' }, match: ['import', 'import-review'] }
     ]
   },
   {
-    label: 'Supporto',
+    label: 'Controllo',
     items: [
-      { label: 'Guida', icon: 'help', route: { page: 'guide' }, match: ['guide'], kbd: 'F1' },
-      { label: 'Impostazioni', icon: 'settings', route: { page: 'settings' }, match: ['settings'] }
+      { label: 'Revisione', icon: 'review', route: { page: 'review' }, match: ['review'] },
+      { label: 'Verifiche', icon: 'verify', route: { page: 'verification' }, match: ['verification'] }
     ]
   }
 ]
+
+/** Comandi della ricerca rapida (Ctrl+K), oltre alle pagine del menu. */
+const EXTRA_COMMANDS: Command[] = [
+  { label: 'Ripasso di oggi in lettura', hint: 'Ripetizione spaziata', icon: 'repeat', keywords: 'ripassare spaziata', route: { page: 'study', source: 'due' } },
+  { label: 'Flashcard', hint: 'Gira la carta e valutati', icon: 'flashcard', keywords: 'carte schede', route: { page: 'quiz', flashcards: true } },
+  { label: 'Nuova simulazione d’esame', hint: 'Quiz e ripasso', icon: 'trophy', keywords: 'esame prova simulazione', route: { page: 'quiz' } },
+  { label: 'Nuovo impegno o webinar', hint: 'Calendario', icon: 'calendarAdd', keywords: 'agenda evento webinar lezione', route: { page: 'calendar' } },
+  { label: 'Importa domande', hint: 'PDF o CSV', icon: 'upload', keywords: 'file pdf csv', route: { page: 'import' } },
+  { label: 'Copie di sicurezza', hint: 'Impostazioni', icon: 'backup', keywords: 'backup ripristino onedrive', route: { page: 'settings', section: 'backup' } },
+  { label: 'Guida', hint: 'F1', icon: 'help', keywords: 'aiuto help', route: { page: 'guide' } },
+  { label: 'Impostazioni', icon: 'settings', keywords: 'opzioni tema voce promemoria', route: { page: 'settings' } }
+]
+const COMMANDS: Command[] = [
+  ...NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, hint: g.label, icon: i.icon, route: i.route }))),
+  ...EXTRA_COMMANDS
+]
+
+const GROUPS_KEY = 'quesita.navGroupsClosed'
+function readClosedGroups(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? '[]') as unknown
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 type Theme = AppSettings['theme']
 let currentTheme: Theme = 'system'
@@ -116,6 +149,18 @@ export function App() {
   const [route, setRoute] = useState<Route>({ page: 'dashboard' })
   const [history, setHistory] = useState<Route[]>([])
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [closedGroups, setClosedGroups] = useState<string[]>(readClosedGroups)
+  const [palette, setPalette] = useState(false)
+  const toggleGroup = (label: string) =>
+    setClosedGroups((c) => {
+      const next = c.includes(label) ? c.filter((x) => x !== label) : [...c, label]
+      try {
+        localStorage.setItem(GROUPS_KEY, JSON.stringify(next))
+      } catch {
+        // Solo una preferenza di comodità.
+      }
+      return next
+    })
   const toggleSidebar = useCallback(() =>
     setCollapsed((c) => {
       try {
@@ -202,6 +247,10 @@ export function App() {
         e.preventDefault()
         toggleSidebar()
       }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPalette((p) => !p)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -222,34 +271,72 @@ export function App() {
               )}
             </button>
             <div className="sidebar-scroll">
-              {NAV_GROUPS.map((g) => (
-                <ul key={g.label} className="nav-group" aria-label={g.label}>
-                  <li className="nav-group-label" aria-hidden="true">
-                    {collapsed ? <span className="nav-group-dot" /> : g.label}
-                  </li>
-                  {g.items.map((item) => {
-                    const active = item.match.includes(route.page)
-                    return (
-                      <li key={item.label}>
+              {NAV_GROUPS.map((g) => {
+                const active = g.items.some((i) => i.match.includes(route.page))
+                // Un gruppo chiuso resta aperto se contiene la pagina attuale; con il menu ridotto si vedono sempre le icone.
+                const closed = !collapsed && closedGroups.includes(g.label) && !active
+                return (
+                  <ul key={g.label} className="nav-group" aria-label={g.label}>
+                    <li className="nav-group-label">
+                      {collapsed ? (
+                        <span className="nav-group-dot" aria-hidden="true" />
+                      ) : (
                         <button
-                          className={`nav-item${active ? ' nav-item-active' : ''}`}
-                          aria-current={active ? 'page' : undefined}
-                          title={collapsed ? item.label : undefined}
-                          aria-label={collapsed ? item.label : undefined}
-                          onClick={() => navigate(item.route)}
+                          className="nav-group-btn"
+                          aria-expanded={!closed}
+                          onClick={() => toggleGroup(g.label)}
+                          title={closed ? `Mostra ${g.label}` : `Nascondi ${g.label}`}
                         >
-                          <Icon name={item.icon} size={19} />
-                          {!collapsed && <span className="nav-label">{item.label}</span>}
-                          {!collapsed && item.kbd && <kbd className="nav-kbd">{item.kbd}</kbd>}
+                          {g.label}
+                          <Icon name={closed ? 'forward' : 'down'} size={13} />
                         </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ))}
+                      )}
+                    </li>
+                    {!closed &&
+                      g.items.map((item) => {
+                        const on = item.match.includes(route.page)
+                        return (
+                          <li key={item.label}>
+                            <button
+                              className={`nav-item${on ? ' nav-item-active' : ''}`}
+                              aria-current={on ? 'page' : undefined}
+                              title={collapsed ? item.label : undefined}
+                              aria-label={collapsed ? item.label : undefined}
+                              onClick={() => navigate(item.route)}
+                            >
+                              <Icon name={item.icon} size={19} />
+                              {!collapsed && <span className="nav-label">{item.label}</span>}
+                              {!collapsed && item.kbd && <kbd className="nav-kbd">{item.kbd}</kbd>}
+                            </button>
+                          </li>
+                        )
+                      })}
+                  </ul>
+                )
+              })}
             </div>
             <div className="sidebar-bottom">
-              <ThemeToggle collapsed={collapsed} />
+              <div className={`sidebar-tools${collapsed ? ' sidebar-tools-col' : ''}`}>
+                <ThemeToggle collapsed />
+                <button
+                  className={`nav-item nav-tool${route.page === 'guide' ? ' nav-item-active' : ''}`}
+                  aria-current={route.page === 'guide' ? 'page' : undefined}
+                  title="Guida (F1)"
+                  aria-label="Guida"
+                  onClick={() => navigate({ page: 'guide' })}
+                >
+                  <Icon name="help" size={19} />
+                </button>
+                <button
+                  className={`nav-item nav-tool${route.page === 'settings' ? ' nav-item-active' : ''}`}
+                  aria-current={route.page === 'settings' ? 'page' : undefined}
+                  title="Impostazioni"
+                  aria-label="Impostazioni"
+                  onClick={() => navigate({ page: 'settings' })}
+                >
+                  <Icon name="settings" size={19} />
+                </button>
+              </div>
               {!collapsed && (
                 <p className="sidebar-footer small">
                   <Icon name="shield" />
@@ -279,12 +366,19 @@ export function App() {
                 Indietro
               </button>
               <span className="topbar-spacer" />
+              <button className="btn btn-ghost topbar-btn topbar-search" onClick={() => setPalette(true)} title="Cerca in tutta l’app (Ctrl+K)">
+                <Icon name="search" size={17} />
+                <span>Cerca…</span>
+                <kbd>Ctrl K</kbd>
+              </button>
+              <StudyTimer />
             </header>
             <main ref={mainRef} className="content" tabIndex={-1}>
               <Page route={route} />
             </main>
           </div>
         </div>
+        {palette && <CommandPalette commands={COMMANDS} onNavigate={navigate} onClose={() => setPalette(false)} />}
       </ToastProvider>
     </NavContext.Provider>
   )
@@ -325,7 +419,9 @@ function Page({ route }: { route: Route }) {
     case 'review':
       return <ReviewPage key={`${route.tab ?? ''}-${route.paniereId ?? ''}`} tab={route.tab} paniereId={route.paniereId} />
     case 'quiz':
-      return <QuizHomePage />
+      return <QuizHomePage key={route.flashcards ? 'fc' : 'q'} flashcards={route.flashcards} />
+    case 'stats':
+      return <StatsPage />
     case 'study':
       return <StudyPage key={`${route.paniereId ?? ''}-${route.source ?? ''}`} paniereId={route.paniereId} source={route.source} />
     case 'quiz-session':
@@ -333,6 +429,6 @@ function Page({ route }: { route: Route }) {
     case 'guide':
       return <GuidePage key={route.section ?? 'top'} section={route.section} />
     case 'settings':
-      return <SettingsPage key={currentTheme} onThemeChange={applyTheme} />
+      return <SettingsPage key={`${currentTheme}-${route.section ?? ''}`} onThemeChange={applyTheme} section={route.section} />
   }
 }

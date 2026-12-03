@@ -18,6 +18,7 @@ import {
 } from '../components/ui'
 import { useNav } from '../nav'
 import { QuestionTable } from './questions'
+import { ExportMenu } from '../components/export'
 import { Icon, IconBadge } from '../components/icons'
 import { LessonsSection } from './lessons'
 import { loadPaniereContext, PaniereGrid, PaniereModal, paniereCrumbs } from './panieri'
@@ -502,6 +503,7 @@ export function PanierePage({ id }: { id: string }) {
                   <Icon name="review" />
                   Revisione
                 </button>
+<ExportMenu paniereId={p.id} />
                 <button className="btn" onClick={() => setEditPaniere(true)}><Icon name="edit" />
                   Modifica
                 </button>

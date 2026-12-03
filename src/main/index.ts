@@ -8,14 +8,18 @@ import { ZodError } from 'zod'
 import { openDatabase, backupTo, timestampForFile, transaction, type OpenResult } from '../db/database'
 import { SqliteRepository } from '../db/sqliteRepository'
 import { SettingsStore } from '../db/settingsStore'
-import { autoBackupIfDue, createBackup, listBackups } from '../db/backups'
+import { autoBackupIfDue, createBackup, listBackups, pruneAutomaticBackups } from '../db/backups'
+import { SqliteStatsStore } from '../db/statsStore'
+import { addDays, dueEventReminders, parseIcs, toIcs } from '../core/agenda'
+import { questionsCsv, questionsHtml, resultsCsv, type ExportQuestion } from '../core/exporting'
+import { quizScore } from '../core/quiz/types'
 import { resolveDataPaths } from './paths'
 import { SqliteImportStore } from '../db/importStore'
 import { createImportService } from '../core/import/service'
 import { readImportFile, readSolutionsFile } from './importFiles'
 import { answersForExisting } from '../core/import/solutions'
 import { AGENDA_KIND_LABEL } from '../core/model'
-import { copyFile, mkdir, rm } from 'node:fs/promises'
+import { copyFile, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createLogger } from './log'
 import { SqliteVerificationStore } from '../db/verificationStore'
@@ -87,6 +91,16 @@ function createWindow(): void {
     }
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
+  // F11 attiva o disattiva lo schermo intero; Esc ne esce (la pagina riceve comunque il tasto).
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !mainWindow) return
+    if (input.key === 'F11') {
+      event.preventDefault()
+      mainWindow.setFullScreen(!mainWindow.isFullScreen())
+    } else if (input.key === 'Escape' && mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false)
+    }
+  })
 
   // Nessuna navigazione esterna dentro l'app: i link si aprono nel browser solo se https.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -261,6 +275,7 @@ function registerIpc(result: OpenResult): void {
   }
   const service = createService(repository, undefined, { onQuestionSaved: (id) => enqueue([id], 'modifica') })
   const quiz = createQuizService(new SqliteQuizStore(db), repository)
+  const stats = new SqliteStatsStore(db)
   const lessons = createLessonService(new SqliteLessonStore(db), repository)
   const lessonDir = (lessonId: string) => join(paths.lessons, lessonId)
   const lessonFilePath = (f: { lessonId: string; storedName: string }) => {
@@ -319,11 +334,22 @@ function registerIpc(result: OpenResult): void {
           }
         }
       }
+      // Impegni senza promemoria scelto: un avviso al mattino del giorno stesso.
       for (const ev of service.listAgenda(today, today)) {
+        if (ev.reminderMinutes !== null) continue
         notify(
           `event:${ev.id}:${ev.date}:${ev.startTime ?? ''}`,
           `Oggi: ${ev.title}`,
           `${AGENDA_KIND_LABEL[ev.kind]}${ev.startTime ? ` alle ${ev.startTime}` : ''}${ev.location ? ` · ${ev.location}` : ''}`
+        )
+      }
+      // Impegni con promemoria: avviso con l'anticipo scelto (fino a una settimana prima).
+      for (const ev of dueEventReminders(service.listAgenda(today, addDays(today, 8)), new Date())) {
+        const when = ev.date === today ? (ev.startTime ? `oggi alle ${ev.startTime}` : 'oggi') : `${new Date(`${ev.date}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}${ev.startTime ? ` alle ${ev.startTime}` : ''}`
+        notify(
+          `remind:${ev.id}:${ev.date}:${ev.reminderMinutes}`,
+          `${AGENDA_KIND_LABEL[ev.kind]}: ${ev.title}`,
+          `${when}${ev.location ? ` · ${ev.location}` : ''}`
         )
       }
       if (fresh.length) {
@@ -335,7 +361,67 @@ function registerIpc(result: OpenResult): void {
     }
   }
   setTimeout(sendReminders, 8_000)
-  setInterval(sendReminders, 30 * 60_000)
+  // Ogni minuto: i promemoria degli impegni hanno l'anticipo al minuto. Il controllo è solo locale.
+  setInterval(sendReminders, 60_000)
+
+  /** Copia di sicurezza giornaliera anche nella cartella scelta dall'utente (es. OneDrive). */
+  const mirrorBackup = (force = false) => {
+    const st = settings.get()
+    if (!st.backupMirrorDir) return null
+    if (!existsSync(st.backupMirrorDir)) {
+      log.warn('Cartella delle copie esterne non raggiungibile')
+      return null
+    }
+    try {
+      const made = force ? createBackup(db, st.backupMirrorDir, 'automatica') : autoBackupIfDue(db, st.backupMirrorDir, st.keepBackups)
+      if (force) pruneAutomaticBackups(st.backupMirrorDir, st.keepBackups)
+      if (made) log.info('Copia di sicurezza salvata nella cartella esterna')
+      return made
+    } catch (e) {
+      log.error('Copia nella cartella esterna non riuscita', e)
+      if (force) throw new UserFacingError('Non riesco a scrivere nella cartella scelta. Controlla che esista e che sia scrivibile.', 'conflict')
+      return null
+    }
+  }
+  setTimeout(() => mirrorBackup(), 20_000)
+  setInterval(() => mirrorBackup(), 3 * 3_600_000)
+
+  /** Domande da esportare (di un paniere o di tutti), con opzioni e note personali. */
+  const exportRows = (paniereId: string | null): { title: string; rows: ExportQuestion[] } => {
+    const panieri = paniereId ? [service.getPaniere(paniereId)] : service.listAllPanieri()
+    const all = service.listAllPanieri()
+    const rows: ExportQuestion[] = []
+    for (const p of panieri) {
+      const info = all.find((x) => x.id === p.id)
+      const list = service.listQuestions({ paniereId: p.id, limit: 1000 })
+      const notes = stats.notesAmong(list.map((q) => q.id))
+      for (const item of [...list].reverse()) {
+        const q = repository.getQuestion(item.id)
+        if (!q) continue
+        rows.push({
+          paniereName: p.name,
+          subjectName: info?.subjectName ?? '',
+          kind: q.kind,
+          text: q.text,
+          options: q.options.map((o) => ({ text: o.text, correct: o.isOriginalCorrect })),
+          answerText: q.originalAnswerText,
+          note: notes.get(q.id) ?? ''
+        })
+      }
+    }
+    return { title: paniereId ? panieri[0]!.name : 'Tutte le domande', rows }
+  }
+  const safeName = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'QUESITA'
+  /** Crea un PDF da una pagina HTML generata dall'app, in una finestra nascosta senza script. */
+  const htmlToPdf = async (html: string): Promise<Buffer> => {
+    const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } })
+    try {
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      return await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true })
+    } finally {
+      win.destroy()
+    }
+  }
 
   const appMethods: AppMethods = {
     appInfo: () => ({
@@ -535,6 +621,146 @@ function registerIpc(result: OpenResult): void {
         })
     },
     studyDays: (fromDay) => quiz.studyDays(fromDay),
+    statsOverview: (fromDay) => {
+      const from = typeof fromDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fromDay) ? fromDay : addDays(localDay(new Date()), -56)
+      return { subjects: stats.subjectStats(from), mostWrong: stats.mostWrong(15), minutesByDay: stats.minutesByDay(from) }
+    },
+    questionNoteGet: (id) => {
+      service.getQuestion(id)
+      return stats.getNote(id)?.text ?? ''
+    },
+    questionNoteSet: (id, text) => {
+      service.getQuestion(id)
+      if (typeof text !== 'string' || text.length > 4_000) throw new UserFacingError('La nota può avere al massimo 4000 caratteri.', 'validation')
+      stats.setNote(id, text.trim(), new Date().toISOString())
+    },
+    timerSave: (input) => {
+      const i = (input ?? {}) as { subjectId?: unknown; label?: unknown; startedAt?: unknown; minutes?: unknown }
+      const minutes = Math.round(Number(i.minutes))
+      if (!Number.isFinite(minutes) || minutes < 1) throw new UserFacingError('Serve almeno un minuto di studio per registrarlo.', 'validation')
+      const subjectId = typeof i.subjectId === 'string' && i.subjectId ? i.subjectId : null
+      if (subjectId) service.getSubject(subjectId)
+      const startedAt = typeof i.startedAt === 'string' && !Number.isNaN(Date.parse(i.startedAt)) ? new Date(i.startedAt).toISOString() : new Date().toISOString()
+      return stats.addTimer({ subjectId, label: typeof i.label === 'string' ? i.label.trim().slice(0, 120) : '', startedAt, minutes: Math.min(600, minutes) })
+    },
+    timerList: (fromDay) => stats.listTimer(typeof fromDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fromDay) ? fromDay : '0000-01-01'),
+    timerDelete: (id) => {
+      if (typeof id !== 'string' || !stats.deleteTimer(id)) throw notFoundError('Sessione di studio')
+    },
+    globalSearch: (term) => (typeof term === 'string' && term.trim().length >= 2 ? stats.search(term.trim().slice(0, 120), 6) : []),
+    agendaExportIcs: async (withExams) => {
+      const choice = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Esporta l’agenda',
+        defaultPath: `QUESITA-agenda-${localDay(new Date())}.ics`,
+        filters: [{ name: 'Calendario iCalendar', extensions: ['ics'] }]
+      })
+      if (choice.canceled || !choice.filePath) return null
+      const exams =
+        withExams === false
+          ? []
+          : appMethods
+              .examsAll()
+              .filter((e) => e.date)
+              .map((e) => ({ id: e.id, name: e.name, date: e.date!, subjectName: e.subjectName, notes: e.notes }))
+      await writeFile(choice.filePath, toIcs(service.listAgendaSeries(), { exams }), 'utf8')
+      log.info('Agenda esportata in formato .ics')
+      return choice.filePath
+    },
+    agendaImportIcs: async () => {
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Importa un calendario (.ics)',
+        properties: ['openFile'],
+        filters: [{ name: 'Calendario iCalendar', extensions: ['ics', 'ical', 'ifb', 'icalendar'] }]
+      })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const info = await stat(choice.filePaths[0])
+      if (info.size > 5 * 1024 * 1024) throw new UserFacingError('Il file è troppo grande (massimo 5 MB).', 'validation')
+      const parsed = parseIcs(await readFile(choice.filePaths[0], 'utf8'))
+      const existing = new Set(service.listAgendaSeries().map((e) => `${e.title}|${e.date}|${e.startTime ?? ''}`))
+      let imported = 0
+      let duplicates = 0
+      transaction(db, () => {
+        for (const ev of parsed.events) {
+          const key = `${ev.title}|${ev.date}|${ev.startTime ?? ''}`
+          if (existing.has(key)) {
+            duplicates++
+            continue
+          }
+          existing.add(key)
+          service.createAgendaEvent({ ...ev, subjectId: null })
+          imported++
+        }
+      })
+      log.info(`Calendario importato: ${imported} impegni, ${duplicates} già presenti, ${parsed.skipped} non letti`)
+      return { imported, duplicates, skipped: parsed.skipped }
+    },
+    exportQuestions: async (input) => {
+      const i = (input ?? {}) as { paniereId?: unknown; format?: unknown; withAnswers?: unknown; answersAtEnd?: unknown }
+      const format = i.format === 'pdf' ? 'pdf' : 'csv'
+      const { title, rows } = exportRows(typeof i.paniereId === 'string' && i.paniereId ? i.paniereId : null)
+      if (rows.length === 0) throw new UserFacingError('Non ci sono domande da esportare.', 'validation')
+      const choice = await dialog.showSaveDialog(mainWindow!, {
+        title: format === 'pdf' ? 'Esporta in PDF' : 'Esporta per Excel',
+        defaultPath: `${safeName(title)}.${format}`,
+        filters: [format === 'pdf' ? { name: 'PDF', extensions: ['pdf'] } : { name: 'CSV per Excel', extensions: ['csv'] }]
+      })
+      if (choice.canceled || !choice.filePath) return null
+      const withAnswers = i.withAnswers !== false
+      if (format === 'pdf') {
+        await writeFile(choice.filePath, await htmlToPdf(questionsHtml(title, rows, { withAnswers, answersAtEnd: i.answersAtEnd === true })))
+      } else {
+        await writeFile(choice.filePath, questionsCsv(rows, withAnswers), 'utf8')
+      }
+      log.info(`Domande esportate (${format}, ${rows.length})`)
+      return choice.filePath
+    },
+    exportResults: async () => {
+      const sessions = quiz.listSessions(500)
+      if (sessions.length === 0) throw new UserFacingError('Non ci sono ancora sessioni da esportare.', 'validation')
+      const choice = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Esporta i risultati per Excel',
+        defaultPath: `QUESITA-risultati-${localDay(new Date())}.csv`,
+        filters: [{ name: 'CSV per Excel', extensions: ['csv'] }]
+      })
+      if (choice.canceled || !choice.filePath) return null
+      await writeFile(choice.filePath, resultsCsv(sessions.map((x) => ({ ...x, score: quizScore(x) }))), 'utf8')
+      return choice.filePath
+    },
+    backupMirrorChoose: async () => {
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Scegli la cartella per le copie di sicurezza (es. OneDrive)',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      if (choice.canceled || !choice.filePaths[0]) return null
+      const dir = choice.filePaths[0]
+      if (dir === paths.backups || dir.startsWith(paths.root)) {
+        throw new UserFacingError('Scegli una cartella fuori dalla cartella dati di QUESITA.', 'validation')
+      }
+      settings.update({ backupMirrorDir: dir })
+      mirrorBackup(true)
+      return settings.get()
+    },
+    backupMirrorClear: () => settings.update({ backupMirrorDir: null }),
+    backupMirrorNow: () => mirrorBackup(true),
+    backupMirrorList: () => {
+      const dir = settings.get().backupMirrorDir
+      return dir ? listBackups(dir) : []
+    },
+    backupMirrorImport: (name) => {
+      const dir = settings.get().backupMirrorDir
+      if (!dir || typeof name !== 'string' || basename(name) !== name) throw notFoundError('Copia')
+      const file = join(dir, name)
+      const check = inspectBackup(file)
+      if (!check.ok) throw new UserFacingError(check.problem ?? 'Copia non utilizzabile.', 'validation')
+      const local = `${IMPORTED_PREFIX}${timestampForFile()}.sqlite`
+      return mkdir(paths.backups, { recursive: true })
+        .then(() => copyFile(file, join(paths.backups, local)))
+        .then(() => ({ name: local, ...check }))
+    },
+    setFullScreen: (on) => {
+      mainWindow?.setFullScreen(on === true)
+      return mainWindow?.isFullScreen() ?? false
+    },
     openSpeechSettings: async () => {
       if (process.platform === 'win32') await shell.openExternal('ms-settings:speech')
     },

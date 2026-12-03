@@ -2,6 +2,7 @@
  * Casi d'uso dell'applicazione: validano gli input e delegano alla persistenza.
  * L'interfaccia (via IPC) chiama solo questi metodi.
  */
+import { addDays, expandAgenda, localToday } from './agenda'
 import { ZodError, type ZodType } from 'zod'
 import { fromZodError, notFound } from './errors'
 import {
@@ -126,7 +127,14 @@ export function createService(
     },
     deleteQuestion: (id: unknown) => must(repo.deleteQuestion(checkId(id)) || null, 'Domanda'),
 
-    listAgenda: (from?: unknown, to?: unknown) => repo.listAgenda(optDate(from), optDate(to)),
+    /** Impegni nell'intervallo, con le ripetizioni espanse (senza fine indicata: fino a un anno da oggi). */
+    listAgenda: (from?: unknown, to?: unknown) => {
+      const f = optDate(from)
+      const t = optDate(to)
+      return expandAgenda(repo.listAgenda(f, t), f, t ?? addDays(localToday(), 366))
+    },
+    /** Impegni come sono salvati (una riga per serie): per esportarli. */
+    listAgendaSeries: () => repo.listAgenda(null, null),
     createAgendaEvent: (input: unknown) => repo.createAgendaEvent(checkEventSubject(parse(agendaEventInput, input))),
     updateAgendaEvent: (id: unknown, input: unknown) =>
       must(repo.updateAgendaEvent(checkId(id), checkEventSubject(parse(agendaEventInput, input))), 'Impegno'),

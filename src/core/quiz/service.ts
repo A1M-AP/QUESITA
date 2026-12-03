@@ -62,6 +62,8 @@ export interface QuizStore {
   ): Array<{ id: Id; paniereName: string; marked: boolean; lastOutcome: 'correct' | 'wrong' | null }>
   setMarked(questionId: Id, marked: boolean, at: string): void
   markedAmong(ids: Id[]): Set<Id>
+  /** Note personali dell'utente sulle domande indicate. */
+  notesAmong?(ids: Id[]): Map<Id, string>
   resetProgress(paniereIds: Id[], what: { progress: boolean; marks: boolean }, at: string): number
   insertSession(s: QuizSessionRecord, items: QuizItemRecord[]): void
   getSession(id: Id): QuizSessionRecord | null
@@ -82,6 +84,9 @@ export interface QuizOptions {
   /** Numero casuale in [0, 1): sostituibile nei test. */
   random?: () => number
 }
+
+const sessionFlashcards = (settings: unknown) =>
+  typeof settings === 'object' && settings !== null && (settings as { flashcards?: unknown }).flashcards === true
 
 function shuffle<T>(list: T[], random: () => number): T[] {
   const a = [...list]
@@ -114,11 +119,14 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
     const qids = items.map((i) => i.questionId).filter((x): x is Id => !!x)
     const states = store.questionStates(qids)
     const marks = store.markedAmong(qids)
+    const notes = store.notesAmong?.(qids) ?? new Map<Id, string>()
     const finished = s.finishedAt !== null
     const views: QuizItemView[] = items.map((i) => {
       const answered = i.outcome !== null
       // La soluzione si mostra solo quando può aiutare: dopo la risposta (correzione immediata o domande aperte) o a fine sessione.
-      const reveal = finished || (answered && (s.feedback === 'immediate' || i.kind === 'open'))
+      const flash = sessionFlashcards(s.settings)
+      // Flashcard: la risposta è sul retro della carta, quindi è disponibile subito.
+      const reveal = finished || flash || (answered && (s.feedback === 'immediate' || i.kind === 'open'))
       return {
         id: i.id,
         position: i.position,
@@ -133,7 +141,9 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
         expected: reveal ? i.expected : null,
         referenceAnswer: reveal || i.kind === 'open' ? i.referenceAnswer : null,
         verificationState: i.questionId ? (states.get(i.questionId) ?? null) : null,
-        marked: i.questionId ? marks.has(i.questionId) : false
+        marked: i.questionId ? marks.has(i.questionId) : false,
+        // In simulazione la nota personale resta nascosta fino alla fine (nessun aiuto).
+        note: i.questionId && (s.kind !== 'exam' || finished) ? (notes.get(i.questionId) ?? '') : ''
       }
     })
     const summary = store.listSessions(1000).find((x) => x.id === s.id)!
@@ -143,7 +153,9 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
   return {
     /** Crea una sessione pescando a caso tra le domande con risposta indicata. */
     createSession(input: unknown): QuizView {
-      const q = newQuizInput.parse(input)
+      const parsed = newQuizInput.parse(input)
+      // Le flashcard sono un ripasso con autovalutazione: mai una simulazione d'esame.
+      const q = parsed.flashcards && parsed.kind === 'exam' ? { ...parsed, kind: 'review' as const } : parsed
       for (const id of q.paniereIds) if (!repo.getPaniere(id)) throw notFound('Paniere')
       const ids = store.eligibleQuestionIds({ paniereIds: q.paniereIds, kinds: q.kinds, source: q.source, keyword: q.keyword })
       if (ids.length === 0) {
@@ -184,8 +196,8 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
         {
           id: sessionId,
           kind: q.kind,
-          feedback: q.kind === 'exam' ? 'end' : q.feedback,
-          title: `${QUIZ_KIND_LABEL[q.kind]} · ${QUIZ_SOURCE_LABEL[q.source]}${q.keyword ? ` · “${q.keyword}”` : ''}`,
+          feedback: q.kind === 'exam' ? 'end' : q.flashcards ? 'immediate' : q.feedback,
+          title: `${q.flashcards ? 'Flashcard' : QUIZ_KIND_LABEL[q.kind]} · ${QUIZ_SOURCE_LABEL[q.source]}${q.keyword ? ` · “${q.keyword}”` : ''}`,
           settings: q,
           total: items.length,
           createdAt: now(),
@@ -213,6 +225,9 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
       const at = now()
       if (a.type === 'skip') {
         store.saveAnswer(item.id, { selected: null, openAnswer: null, outcome: 'skipped', answeredAt: at })
+      } else if (v.session.flashcards && a.type === 'open') {
+        // Flashcard: "la so" o "non la so" dopo aver girato la carta, anche per le domande a scelta multipla.
+        store.saveAnswer(item.id, { selected: null, openAnswer: item.kind === 'open' ? (a.text ?? '') : null, outcome: a.selfAssessment, answeredAt: at })
       } else if (item.kind === 'multiple_choice') {
         if (a.type !== 'choice') throw new UserFacingError('Scegli una o più opzioni.', 'validation')
         const valid = new Set(item.options.map((o) => o.letter))
@@ -265,6 +280,7 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
       const f = questionFilter.parse(input)
       const rows = store.studyRows(f, STUDY_LIMIT + 1)
       const states = store.questionStates(rows.slice(0, STUDY_LIMIT).map((r) => r.id))
+    const notes = store.notesAmong?.(rows.slice(0, STUDY_LIMIT).map((r) => r.id)) ?? new Map<Id, string>()
       const items: StudyItem[] = []
       for (const r of rows.slice(0, STUDY_LIMIT)) {
         const q = repo.getQuestion(r.id)
@@ -279,7 +295,8 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
           referenceAnswer: q.kind === 'open' ? q.originalAnswerText : '',
           marked: r.marked,
           lastOutcome: r.lastOutcome,
-          verificationState: states.get(q.id) ?? 'none'
+          verificationState: states.get(q.id) ?? 'none',
+          note: notes.get(q.id) ?? ''
         })
       }
       return { items, total: items.length, truncated: rows.length > STUDY_LIMIT }

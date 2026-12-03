@@ -82,7 +82,15 @@ const SECTIONS: GuideSection[] = [
             <strong>Indietro</strong>, in alto a sinistra, torna alla pagina precedente (anche con Alt+← o il tasto “indietro” del mouse).
           </li>
           <li>
-            L’interruttore <strong>sole/luna</strong> in basso nel menu passa dal tema chiaro a quello scuro. In Impostazioni › Aspetto
+            <strong>Cerca (Ctrl+K)</strong>, in alto: una sola casella per trovare domande, panieri, corsi, materie, lezioni, esami e
+            impegni, o per aprire qualsiasi pagina. Frecce per scegliere, Invio per aprire.
+          </li>
+          <li>
+            Il menu è diviso in gruppi (Studio, Agenda, Contenuti, Controllo): un clic sul nome del gruppo lo chiude o lo riapre. Guida e
+            Impostazioni sono le icone in fondo, accanto all’interruttore del tema.
+          </li>
+          <li>
+            L’interruttore <strong>sole/luna</strong> in fondo al menu passa dal tema chiaro a quello scuro. In Impostazioni › Aspetto
             scegli tra come il sistema, chiaro, scuro e <strong>alto contrasto</strong>.
           </li>
           <li>
@@ -91,7 +99,10 @@ const SECTIONS: GuideSection[] = [
           </li>
           <li>
             <strong>Calendario</strong> è la tua agenda: oltre agli esami puoi aggiungere <strong>webinar, lezioni, sessioni di studio,
-            scadenze e appuntamenti</strong>, con orario e luogo o link. Scegli un giorno per vedere, aggiungere o togliere; doppio clic
+            scadenze e appuntamenti</strong>, con orario e luogo o link. Un impegno può <strong>ripetersi</strong> (ogni giorno, settimana,
+            due settimane o mese, fino a una data) e avere un <strong>promemoria</strong> con l’anticipo che vuoi. Con{' '}
+            <strong>Importa .ics</strong> ed <strong>Esporta .ics</strong> scambi l’agenda con Google Calendar, Outlook o il calendario del
+            telefono. Scegli un giorno per vedere, aggiungere o togliere; doppio clic
             (o il tasto N) per un nuovo impegno; frecce per spostarti. Un trattino verde segna i giorni in cui hai studiato. Gli impegni
             dei prossimi giorni compaiono anche nella dashboard.
           </li>
@@ -100,8 +111,9 @@ const SECTIONS: GuideSection[] = [
             <strong> piano di studio</strong>: quante domande fare al giorno per arrivare pronti.
           </li>
           <li>
-            <strong>Promemoria</strong>: QUESITA mostra una notifica di Windows qualche giorno prima di ogni esame e la mattina degli
-            impegni del giorno. Si scelgono in Impostazioni › Promemoria.
+            <strong>Promemoria</strong>: QUESITA mostra una notifica di Windows qualche giorno prima di ogni esame, con l’anticipo
+            scelto per gli impegni che hanno un promemoria e la mattina per gli altri impegni del giorno. Si attivano in Impostazioni ›
+            Promemoria.
           </li>
           <li>
             Puoi <strong>trascinare i file</strong>: un PDF o CSV nella pagina Importa, qualsiasi file su una lezione. Trascinando un file
@@ -391,6 +403,35 @@ const SECTIONS: GuideSection[] = [
             negativi) e non data.
           </li>
           <li>
+            <strong>Simulazione realistica</strong>: domande e opzioni in ordine casuale, nessun aiuto (niente preferite, note o avvisi
+            fino alla fine) e, se vuoi, <strong>schermo intero</strong> come in aula. F11 o Esc per uscire dallo schermo intero.
+          </li>
+          <li>
+            <strong>Flashcard</strong>: leggi la domanda, pensa alla risposta, gira la carta (clic o Spazio) e indica se la sapevi (1) o
+            no (2). Le carte che non sai tornano presto nel ripasso di oggi.
+          </li>
+          <li>
+            <strong>Ripasso di oggi</strong> (ripetizione spaziata): le domande sbagliate tornano subito, quelle giuste dopo 1, 3, 7, 14,
+            30 e 60 giorni.
+          </li>
+          <li>
+            <strong>Note personali</strong>: sotto ogni domanda puoi scrivere “La tua nota”, una spiegazione con parole tue. La rivedi in
+            Lettura, nelle flashcard e dopo un errore nei quiz. Modificarla non cambia la domanda.
+          </li>
+          <li>
+            <strong>Timer di studio</strong> (in alto a destra): blocchi di concentrazione (25 minuti, o quanto vuoi) e pause. Il tempo
+            viene registrato, anche per materia, nelle statistiche.
+          </li>
+          <li>
+            <strong>Statistiche</strong>: giorni di fila, andamento settimanale per materia, domande sbagliate più spesso, tempo di studio
+            e quanto sei pronto per ogni esame (in base alle tue ultime risposte, non è una previsione del voto).
+          </li>
+          <li>
+            <strong>Esporta</strong>: dalla pagina di un paniere (o da Panieri per tutte) salvi le domande in <strong>PDF</strong> da
+            stampare, con le risposte evidenziate, in fondo o senza, oppure in un file per <strong>Excel</strong>. Lo storico dei quiz si
+            esporta da Quiz e ripasso.
+          </li>
+          <li>
             <strong>Ripasso</strong>: un clic per le domande sbagliate l’ultima volta, le <strong>preferite</strong>, quelle da rivedere
             o mai affrontate.
           </li>
@@ -438,6 +479,10 @@ const SECTIONS: GuideSection[] = [
             <strong>Crea copia ora</strong> ed <strong>Esporta copia…</strong> per salvarne una dove vuoi (es. chiavetta).
           </li>
           <li>
+            <strong>Copia anche in un’altra cartella</strong>: scegli una cartella di OneDrive (o una chiavetta, un disco esterno) e
+            QUESITA ci salva una copia ogni giorno. Da lì puoi anche ripristinare.
+          </li>
+          <li>
             <strong>Ripristina</strong>: scegli una copia dall’elenco o da un file. QUESITA la controlla, ti mostra cosa contiene
             e, prima di sostituire i dati, salva sempre una copia dello stato attuale.
           </li>
@@ -475,6 +520,14 @@ const SECTIONS: GuideSection[] = [
         <span>Chiude una finestra di dialogo senza salvare</span>
         <kbd>Ctrl+B</kbd>
         <span>Riduce o riapre il menu</span>
+        <kbd>Ctrl+K</kbd>
+        <span>Cerca in tutta l’app e apre qualsiasi pagina</span>
+        <kbd>Spazio, 1, 2</kbd>
+        <span>Nelle flashcard: gira la carta, la so, non la so</span>
+        <kbd>F11</kbd>
+        <span>Schermo intero (Esc per uscire)</span>
+        <kbd>Ctrl+Invio</kbd>
+        <span>Salva la nota personale che stai scrivendo</span>
         <kbd>N</kbd>
         <span>Nel calendario, nuovo impegno nel giorno scelto (frecce e PagSu/PagGiù per spostarsi)</span>
         <kbd>A…F, Invio, →, Canc</kbd>
@@ -506,6 +559,14 @@ const SECTIONS: GuideSection[] = [
             [
               'L’app si apre lentamente.',
               'L’exe portable si estrae a ogni avvio. La versione zip, estratta in una cartella, si apre in circa un secondo e usa gli stessi dati.'
+            ],
+            [
+              'Windows dice “PC protetto da Windows” quando avvio l’installazione. È pericoloso?',
+              'È l’avviso di Windows SmartScreen per i programmi senza firma digitale a pagamento: compare perché QUESITA non è firmato, non perché contiene qualcosa di dannoso. Se il file viene da una fonte di cui ti fidi, fai clic su “Ulteriori informazioni” e poi su “Esegui comunque”. L’avviso può comparire alla prima apertura di ogni nuova versione.'
+            ],
+            [
+              'La lettura ad alta voce ha l’accento inglese.',
+              'Su questo computer manca la voce italiana di Windows. In Impostazioni › Lettura ad alta voce trovi il pulsante per aprire le impostazioni Voce di Windows e i passaggi per aggiungere “Italiano (Italia)”.'
             ],
             [
               'Come porto QUESITA su una chiavetta USB?',

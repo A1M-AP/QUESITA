@@ -69,6 +69,19 @@ export const AGENDA_KIND_LABEL: Record<AgendaKind, string> = {
   altro: 'Altro'
 }
 
+/** Ripetizione di un impegno. */
+export const RECURRENCES = ['none', 'daily', 'weekly', 'biweekly', 'monthly'] as const
+export type Recurrence = (typeof RECURRENCES)[number]
+export const RECURRENCE_LABEL: Record<Recurrence, string> = {
+  none: 'Non si ripete',
+  daily: 'Ogni giorno',
+  weekly: 'Ogni settimana',
+  biweekly: 'Ogni due settimane',
+  monthly: 'Ogni mese'
+}
+/** Anticipi proposti per il promemoria di un impegno, in minuti. */
+export const REMINDER_CHOICES = [0, 5, 15, 30, 60, 120, 1440] as const
+
 /** Impegno dell'agenda personale (webinar, lezioni, scadenze…). */
 export interface AgendaEvent extends Tracked {
   title: string
@@ -82,6 +95,13 @@ export interface AgendaEvent extends Tracked {
   location: string
   notes: string
   subjectId: Id | null
+  recurrence: Recurrence
+  /** Ultimo giorno della serie (compreso), se indicato. */
+  recurrenceUntil: string | null
+  /** Minuti di anticipo del promemoria di Windows; null = nessun promemoria. */
+  reminderMinutes: number | null
+  /** Per le ripetizioni: data del primo impegno della serie (date è il giorno della ripetizione). */
+  seriesDate: string
 }
 
 export const QUESTION_KINDS = ['multiple_choice', 'open'] as const
@@ -232,9 +252,15 @@ export const agendaEventInput = z
     endTime: time,
     location: optionalText(1_000),
     notes: optionalText(2_000),
-    subjectId: id.nullable().default(null)
+    subjectId: id.nullable().default(null),
+    recurrence: z.enum(RECURRENCES).default('none'),
+    recurrenceUntil: isoDate.nullable().default(null),
+    reminderMinutes: z.number().int().min(0).max(10_080).nullable().default(null)
   })
   .superRefine((e, ctx) => {
+    if (e.recurrenceUntil && e.recurrenceUntil < e.date) {
+      ctx.addIssue({ code: 'custom', path: ['recurrenceUntil'], message: 'La fine della ripetizione deve essere dopo il primo giorno' })
+    }
     if (e.endTime && !e.startTime) ctx.addIssue({ code: 'custom', path: ['startTime'], message: 'Indica anche l’ora di inizio' })
     if (e.endTime && e.startTime && e.endTime <= e.startTime) {
       ctx.addIssue({ code: 'custom', path: ['endTime'], message: 'La fine deve essere dopo l’inizio' })

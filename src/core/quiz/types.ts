@@ -49,7 +49,9 @@ export const newQuizInput = z.object({
   keyword: z.string().trim().max(200).default(''),
   /** 0 = senza limite di tempo. */
   timeLimitMinutes: z.number().int().min(0).max(600).default(0),
-  scoring: quizScoring.optional()
+  scoring: quizScoring.optional(),
+  /** Flashcard: si gira la carta e ci si autovaluta (la so / non la so); le risposte contano per il ripasso spaziato. */
+  flashcards: z.boolean().default(false)
 })
 export type NewQuizInput = z.input<typeof newQuizInput>
 
@@ -76,6 +78,7 @@ export interface QuizSession {
   /** Limite di tempo in minuti (0 = nessuno) e criteri di punteggio, se impostati. */
   timeLimitMinutes: number
   scoring: QuizScoring | null
+  flashcards: boolean
 }
 
 /** Punteggio di una sessione con i criteri scelti, arrotondato a due decimali. */
@@ -105,6 +108,8 @@ export interface StudyItem {
   marked: boolean
   lastOutcome: 'correct' | 'wrong' | null
   verificationState: VerificationState
+  /** Nota personale dell'utente. */
+  note: string
 }
 
 export interface QuizItemView {
@@ -125,6 +130,8 @@ export interface QuizItemView {
   verificationState: VerificationState | null
   /** La domanda è tra le preferite. */
   marked: boolean
+  /** Nota personale dell'utente (nascosta durante la simulazione d'esame). */
+  note: string
 }
 
 export interface QuizView {

@@ -5,6 +5,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import type { Paniere, PaniereWithPath } from '../../../core/model'
 import { call, errorMessage, fieldErrors } from '../api'
+import { ExportMenu } from '../components/export'
 import { Icon, IconBadge } from '../components/icons'
 import { EmptyState, Field, LoadState, Modal, PageHeader, plural, useLoad, useToast } from '../components/ui'
 import { useNav, type Route } from '../nav'
@@ -252,6 +253,7 @@ export function PanieriPage({ subjectId: initialSubject }: { subjectId?: string 
         help="domande"
         actions={
           <>
+            {!!data.data?.panieri.length && <ExportMenu label="Esporta tutte" />}
             <button className="btn" onClick={() => nav({ page: 'import' })}>
               <Icon name="upload" />
               Importa da file

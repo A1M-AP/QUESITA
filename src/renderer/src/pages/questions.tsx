@@ -9,6 +9,7 @@ import { ConfirmDialog, EmptyState, Field, LoadState, PageHeader, formatDateTime
 import { useNav } from '../nav'
 import { StateTag, VerificationPanel } from './verification'
 import { STATE_LABEL, VERIFICATION_STATES, type VerificationState } from '../../../core/verification/types'
+import { PersonalNote } from '../components/note'
 import { Icon } from '../components/icons'
 
 const KIND_LABEL: Record<QuestionKind, string> = {
@@ -410,7 +411,7 @@ export function QuestionEditorPage({ id, paniereId }: { id?: string; paniereId?:
               </Field>
             )}
 
-            <Field label="Note personali (facoltative)" error={errors.notes}>
+            <Field label="Note o spiegazione (facoltative)" error={errors.notes} hint="Fanno parte della domanda. Per un appunto tuo usa “La tua nota” nel dettaglio della domanda.">
               {(p) => <textarea {...p} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}
             </Field>
 
@@ -530,10 +531,15 @@ export function QuestionDetailPage({ id }: { id: string }) {
 
               {q.notes && (
                 <section className="panel">
-                  <h2>Note personali</h2>
+                  <h2>Note e spiegazione</h2>
                   <p className="preserve">{q.notes}</p>
                 </section>
               )}
+              <section className="panel">
+                <h2>La tua nota</h2>
+                <p className="muted small">Un appunto tuo: compare in Lettura, nelle flashcard e dopo un errore nei quiz. Modificarlo non cambia la domanda.</p>
+                <PersonalNote questionId={q.id} />
+              </section>
             </article>
           </>
         )

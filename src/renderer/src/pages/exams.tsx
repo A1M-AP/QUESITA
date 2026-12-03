@@ -3,7 +3,16 @@
  * da agenda personale: esami, webinar, lezioni, scadenze e altri impegni.
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { AGENDA_KIND_LABEL, AGENDA_KINDS, type AgendaEvent, type AgendaKind } from '../../../core/model'
+import {
+  AGENDA_KIND_LABEL,
+  AGENDA_KINDS,
+  RECURRENCE_LABEL,
+  RECURRENCES,
+  REMINDER_CHOICES,
+  type AgendaEvent,
+  type AgendaKind,
+  type Recurrence
+} from '../../../core/model'
 import type { ExamWithPath } from '../../../shared/api'
 import { call, errorMessage, fieldErrors } from '../api'
 import { Icon, IconBadge, type IconName } from '../components/icons'
@@ -357,6 +366,14 @@ export const KIND_STYLE: Record<AgendaKind, { color: string; icon: IconName }> =
   altro: { color: '#64748b', icon: 'calendar' }
 }
 
+export function reminderText(m: number): string {
+  if (m === 0) return 'All’inizio'
+  if (m < 60) return `${m} minuti prima`
+  if (m === 60) return '1 ora prima'
+  if (m < 1440) return `${m / 60} ore prima`
+  return m === 1440 ? '1 giorno prima' : `${Math.round(m / 1440)} giorni prima`
+}
+
 export const timeText = (e: Pick<AgendaEvent, 'startTime' | 'endTime'>) =>
   e.startTime ? (e.endTime ? `${e.startTime}–${e.endTime}` : e.startTime) : 'Tutto il giorno'
 
@@ -393,7 +410,11 @@ export function EventDialog({
   const toast = useToast()
   const [title, setTitle] = useState(initial?.title ?? '')
   const [kind, setKind] = useState<AgendaKind>(initial?.kind ?? 'webinar')
-  const [date, setDate] = useState(initial?.date ?? defaultDate ?? todayIso())
+  // Per una ripetizione si modifica tutta la serie, a partire dal primo giorno.
+  const [date, setDate] = useState(initial?.seriesDate ?? initial?.date ?? defaultDate ?? todayIso())
+  const [recurrence, setRecurrence] = useState<Recurrence>(initial?.recurrence ?? 'none')
+  const [until, setUntil] = useState(initial?.recurrenceUntil ?? '')
+  const [reminder, setReminder] = useState<string>(initial?.reminderMinutes == null ? '' : String(initial.reminderMinutes))
   const [allDay, setAllDay] = useState(initial ? !initial.startTime : false)
   const [start, setStart] = useState(initial?.startTime ?? '15:00')
   const [end, setEnd] = useState(initial?.endTime ?? '')
@@ -417,7 +438,10 @@ export function EventDialog({
         endTime: allDay || !end ? null : end,
         location,
         notes,
-        subjectId: subjectId || null
+        subjectId: subjectId || null,
+        recurrence,
+        recurrenceUntil: recurrence === 'none' || !until ? null : until,
+        reminderMinutes: reminder === '' ? null : Number(reminder)
       }
       if (initial) await call('updateAgendaEvent', initial.id, v)
       else await call('createAgendaEvent', v)
@@ -467,6 +491,39 @@ export function EventDialog({
           <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
           Tutto il giorno
         </label>
+        <div className="form-row">
+          <Field label="Ripetizione" error={errors.recurrence}>
+            {(p) => (
+              <select {...p} value={recurrence} onChange={(e) => setRecurrence(e.target.value as Recurrence)}>
+                {RECURRENCES.map((r) => (
+                  <option key={r} value={r}>
+                    {RECURRENCE_LABEL[r]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {recurrence !== 'none' && (
+            <Field label="Fino al (facoltativo)" error={errors.recurrenceUntil}>
+              {(p) => <input {...p} type="date" value={until} min={date} onChange={(e) => setUntil(e.target.value)} />}
+            </Field>
+          )}
+          <Field label="Promemoria" error={errors.reminderMinutes} hint={allDay ? 'Senza orario si considera alle 9:00.' : undefined}>
+            {(p) => (
+              <select {...p} value={reminder} onChange={(e) => setReminder(e.target.value)}>
+                <option value="">Solo il mattino stesso</option>
+                {REMINDER_CHOICES.map((m) => (
+                  <option key={m} value={m}>
+                    {reminderText(m)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </div>
+        {initial && initial.recurrence !== 'none' && (
+          <p className="hint small">Stai modificando tutta la serie: le modifiche valgono per ogni ripetizione.</p>
+        )}
         <Field label="Luogo o link (facoltativo)" error={errors.location} hint="Un indirizzo https si apre con un clic.">
           {(p) => <input {...p} value={location} onChange={(e) => setLocation(e.target.value)} maxLength={1000} />}
         </Field>
@@ -518,9 +575,21 @@ export function agendaItems(exams: ExamWithPath[], events: AgendaEvent[]): Agend
     if (e.date) out.push({ type: 'exam', id: e.id, date: e.date, sort: `${e.date} 00`, title: e.name, color: subjectColor(e.subjectId), exam: e })
   }
   for (const ev of events) {
-    out.push({ type: 'event', id: ev.id, date: ev.date, sort: `${ev.date} ${ev.startTime ?? '01'}`, title: ev.title, color: KIND_STYLE[ev.kind].color, event: ev })
+    // Le ripetizioni hanno lo stesso impegno in più giorni: l'id della voce include il giorno.
+    out.push({ type: 'event', id: `${ev.id}@${ev.date}`, date: ev.date, sort: `${ev.date} ${ev.startTime ?? '01'}`, title: ev.title, color: KIND_STYLE[ev.kind].color, event: ev })
   }
   return out.sort((a, b) => a.sort.localeCompare(b.sort))
+}
+
+/** Per gli elenchi "in arrivo": di un impegno che si ripete si mostra solo la prossima volta. */
+export function nextPerSeries(items: AgendaItem[]): AgendaItem[] {
+  const seen = new Set<string>()
+  return items.filter((it) => {
+    if (it.type !== 'event' || it.event.recurrence === 'none') return true
+    if (seen.has(it.event.id)) return false
+    seen.add(it.event.id)
+    return true
+  })
 }
 
 function useCalendarData() {
@@ -528,11 +597,52 @@ function useCalendarData() {
     const from = isoDay(new Date(new Date().getFullYear() - 1, 0, 1))
     return {
       exams: await call('examsAll'),
-      events: await call('listAgenda'),
+      events: await call('listAgenda', from),
       subjects: await call('dashboardSubjects'),
       studied: await call('studyDays', from)
     }
   }, [])
+}
+
+/** Importa ed esporta l'agenda in formato .ics (Google Calendar, Outlook, calendario del telefono). */
+function IcsMenu({ onImported }: { onImported: () => void }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const run = async (what: 'import' | 'export') => {
+    setBusy(true)
+    try {
+      if (what === 'export') {
+        const file = await call('agendaExportIcs', true)
+        if (file) toast('Agenda esportata: puoi aprirla con Google Calendar, Outlook o il calendario del telefono')
+      } else {
+        const r = await call('agendaImportIcs')
+        if (r) {
+          toast(
+            `Importati ${plural(r.imported, 'impegno', 'impegni')}` +
+              (r.duplicates ? `, ${r.duplicates} già presenti` : '') +
+              (r.skipped ? `, ${r.skipped} non letti (ripetizioni non supportate)` : '')
+          )
+          onImported()
+        }
+      }
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button className="btn" disabled={busy} onClick={() => void run('import')} title="Aggiungi impegni da un file .ics (Google Calendar, Outlook…)">
+        <Icon name="upload" />
+        Importa .ics
+      </button>
+      <button className="btn" disabled={busy} onClick={() => void run('export')} title="Salva agenda ed esami in un file .ics">
+        <Icon name="download" />
+        Esporta .ics
+      </button>
+    </>
+  )
 }
 
 function useEventActions(reload: () => void) {
@@ -558,7 +668,12 @@ function useEventActions(reload: () => void) {
         title="Eliminare l’impegno?"
         danger
         confirmLabel="Elimina"
-        message={<p>“{deleting?.title}” verrà tolto dall’agenda.</p>}
+        message={
+          <p>
+            “{deleting?.title}” verrà tolto dall’agenda
+            {deleting && deleting.recurrence !== 'none' ? ', con tutte le sue ripetizioni' : ''}.
+          </p>
+        }
         onCancel={() => setDeleting(null)}
         onConfirm={async () => {
           await call('deleteAgendaEvent', deleting!.id)
@@ -627,6 +742,7 @@ export function CalendarPage({ date }: { date?: string }) {
         tone="danger"
         actions={
           <>
+            <IcsMenu onImported={data.reload} />
             <button className="btn" disabled={!data.data?.subjects.length} onClick={() => actions.add(selected)}>
               <Icon name="exam" />
               Nuovo esame
@@ -647,7 +763,7 @@ export function CalendarPage({ date }: { date?: string }) {
           const dayItems = byDay.get(selected) ?? []
           const dayStudy = studiedDays.get(selected)
           const monthCount = items.filter((it) => parseDay(it.date).getMonth() === view.m && parseDay(it.date).getFullYear() === view.y).length
-          const upcoming = items.filter((it) => it.date >= today).slice(0, 6)
+          const upcoming = nextPerSeries(items.filter((it) => it.date >= today)).slice(0, 6)
           const sel = parseDay(selected)
           return (
             <div className="calendar-layout">
@@ -774,6 +890,20 @@ export function CalendarPage({ date }: { date?: string }) {
                               <span className="kind-tag" style={{ ['--kind' as string]: it.color }}>
                                 <Icon name={KIND_STYLE[it.event.kind].icon} size={12} /> {AGENDA_KIND_LABEL[it.event.kind]} · {timeText(it.event)}
                               </span>
+                              {(it.event.recurrence !== 'none' || it.event.reminderMinutes !== null) && (
+                                <span className="muted small event-flags">
+                                  {it.event.recurrence !== 'none' && (
+                                    <span title="Impegno che si ripete">
+                                      <Icon name="repeat" size={12} /> {RECURRENCE_LABEL[it.event.recurrence]}
+                                    </span>
+                                  )}
+                                  {it.event.reminderMinutes !== null && (
+                                    <span title="Promemoria di Windows">
+                                      <Icon name="bell" size={12} /> {reminderText(it.event.reminderMinutes)}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
                               <strong className="clamp-2">{it.event.title}</strong>
                               <Place text={it.event.location} />
                               {it.event.notes && <span className="muted small clamp-2">{it.event.notes}</span>}

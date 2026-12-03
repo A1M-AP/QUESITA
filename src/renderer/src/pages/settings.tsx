@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { AppSettings } from '../../../core/settings'
 import { call, errorMessage } from '../api'
 import { AiSettingsSection } from './ai'
@@ -38,7 +38,169 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings['theme']) => void }) {
+/** Voci di sintesi installate in Windows: senza una voce italiana la lettura ad alta voce ha l'accento inglese. */
+function VoiceCheck() {
+  const toast = useToast()
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[] | null>(null)
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) {
+      setVoices([])
+      return
+    }
+    const read = () => setVoices(window.speechSynthesis.getVoices())
+    read()
+    window.speechSynthesis.addEventListener('voiceschanged', read)
+    // Alcune voci arrivano con un attimo di ritardo.
+    const t = setTimeout(read, 800)
+    return () => {
+      clearTimeout(t)
+      window.speechSynthesis.removeEventListener('voiceschanged', read)
+    }
+  }, [])
+  if (voices === null) return <p className="muted">Controllo delle voci…</p>
+  const italian = voices.filter((v) => v.lang.toLowerCase().startsWith('it'))
+  return (
+    <div className="settings-block">
+      {italian.length > 0 ? (
+        <p className="banner banner-info" role="status">
+          <Icon name="ok" /> Voce italiana installata: {italian.map((v) => v.name).join(', ')}. La lettura ad alta voce in Lettura userà questa voce.
+        </p>
+      ) : (
+        <div className="banner banner-warn" role="status">
+          <p>
+            <strong>Nessuna voce italiana su questo computer.</strong> Le domande vengono lette con una voce{' '}
+            {voices.length ? `${voices[0]!.lang.startsWith('en') ? 'inglese' : 'straniera'}` : 'non disponibile'}, quindi con l’accento sbagliato.
+          </p>
+          <ol className="small">
+            <li>Apri le impostazioni Voce di Windows con il pulsante qui sotto.</li>
+            <li>
+              In <em>Gestisci voci</em> scegli <em>Aggiungi voci</em> e installa <em>Italiano (Italia)</em>.
+            </li>
+            <li>Chiudi e riapri QUESITA: la voce italiana verrà usata da sola.</li>
+          </ol>
+        </div>
+      )}
+      <div className="actions">
+        <button className="btn" onClick={() => call('openSpeechSettings').catch((e) => toast(errorMessage(e), 'error'))}>
+          <Icon name="volume" />
+          Apri le impostazioni Voce di Windows
+        </button>
+        {italian.length > 0 && (
+          <button
+            className="btn btn-ghost"
+            onClick={() => {
+              const u = new SpeechSynthesisUtterance('Questa è la voce che userà QUESITA.')
+              u.voice = italian[0]!
+              u.lang = italian[0]!.lang
+              window.speechSynthesis.cancel()
+              window.speechSynthesis.speak(u)
+            }}
+          >
+            <Icon name="play" />
+            Prova la voce
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Copia giornaliera anche in una cartella scelta (OneDrive, chiavetta, disco esterno). */
+function MirrorBackup({ settings, onChanged, onRestore }: { settings: AppSettings; onChanged: () => void; onRestore: (name: string) => void }) {
+  const toast = useToast()
+  const list = useLoad(() => (settings.backupMirrorDir ? call('backupMirrorList') : Promise.resolve([])), [settings.backupMirrorDir])
+  const [busy, setBusy] = useState(false)
+  const run = async (fn: () => Promise<unknown>, done?: string) => {
+    setBusy(true)
+    try {
+      await fn()
+      if (done) toast(done)
+      onChanged()
+      list.reload()
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mirror panel">
+      <h3>
+        <Icon name="cloud" /> Copia anche in un’altra cartella
+      </h3>
+      <p className="muted small">
+        Scegli una cartella di OneDrive (o una chiavetta, un disco esterno): QUESITA ci salva una copia una volta al giorno, così i dati
+        restano al sicuro anche se il computer si guasta. Tiene le ultime {settings.keepBackups} copie.
+      </p>
+      {settings.backupMirrorDir ? (
+        <>
+          <p>
+            Cartella: <code>{settings.backupMirrorDir}</code>
+          </p>
+          <div className="actions">
+            <button className="btn btn-primary" disabled={busy} onClick={() => void run(() => call('backupMirrorNow'), 'Copia salvata nella cartella')}>
+              <Icon name="backup" />
+              Copia ora
+            </button>
+            <button className="btn" disabled={busy} onClick={() => void run(() => call('backupMirrorChoose'))}>
+              <Icon name="folder" />
+              Cambia cartella…
+            </button>
+            <button className="btn btn-ghost" disabled={busy} onClick={() => void run(() => call('backupMirrorClear'), 'Copia nella cartella disattivata')}>
+              <Icon name="close" />
+              Disattiva
+            </button>
+          </div>
+          <LoadState state={list}>
+            {(items) =>
+              items.length === 0 ? (
+                <p className="muted small">Nessuna copia nella cartella.</p>
+              ) : (
+                <ul className="mirror-list">
+                  {items.slice(0, 8).map((b) => (
+                    <li key={b.file}>
+                      <code className="truncate">{b.name}</code>
+                      <span className="muted small nowrap">
+                        {formatDateTime(b.createdAt)} · {formatSize(b.sizeBytes)}
+                      </span>
+                      <button
+                        className="btn btn-small"
+                        disabled={busy}
+                        onClick={async () => {
+                          try {
+                            const c = await call('backupMirrorImport', b.name)
+                            onRestore(c.name)
+                          } catch (e) {
+                            toast(errorMessage(e), 'error')
+                          }
+                        }}
+                      >
+                        <Icon name="history" />
+                        Ripristina
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </LoadState>
+        </>
+      ) : (
+        <button className="btn btn-primary" disabled={busy} onClick={() => void run(() => call('backupMirrorChoose'), 'Cartella scelta: prima copia salvata')}>
+          <Icon name="folder" />
+          Scegli la cartella…
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function SettingsPage({ onThemeChange, section }: { onThemeChange: (t: AppSettings['theme']) => void; section?: string }) {
+  useEffect(() => {
+    if (!section) return
+    const t = setTimeout(() => document.getElementById(`settings-${section}`)?.scrollIntoView({ block: 'start' }), 150)
+    return () => clearTimeout(t)
+  }, [section])
   const toast = useToast()
   const info = useLoad(() => call('appInfo'), [])
   const settings = useLoad(() => call('getSettings'), [])
@@ -154,10 +316,17 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
                   )
                 })}
               </div>
-              <p className="muted small">Le notifiche compaiono mentre QUESITA è aperta (anche ridotta a icona). Ogni avviso viene mostrato una sola volta.</p>
+              <p className="muted small">
+                Le notifiche compaiono mentre QUESITA è aperta (anche ridotta a icona). Ogni avviso viene mostrato una sola volta. Per webinar e
+                impegni puoi scegliere un anticipo (per esempio 15 minuti prima) direttamente nell’impegno.
+              </p>
             </div>
           )}
         </LoadState>
+      </Section>
+
+      <Section title="Lettura ad alta voce" icon="volume">
+        <VoiceCheck />
       </Section>
 
       <Section title="Dati locali" icon="disk">
@@ -217,6 +386,7 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
         </LoadState>
       </Section>
 
+      <div id="settings-backup" />
       <Section
         title="Copie di sicurezza"
         icon="backup"
@@ -284,6 +454,9 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
             Ripristina da file…
           </button>
         </div>
+        <LoadState state={settings}>
+          {(s) => <MirrorBackup settings={s} onChanged={settings.reload} onRestore={(name) => void inspectAndAsk(name)} />}
+        </LoadState>
         <LoadState state={settings}>
           {(s) => (
             <div className="field field-inline">
