@@ -19,6 +19,7 @@ import {
 import { useNav } from '../nav'
 import { QuestionTable } from './questions'
 import { Icon, IconBadge } from '../components/icons'
+import { LessonsSection } from './lessons'
 
 type Editing<T> = { mode: 'new' } | { mode: 'edit'; item: T } | null
 
@@ -343,6 +344,8 @@ export function SubjectPage({ id }: { id: string }) {
               }
             </LoadState>
           </Section>
+
+          <LessonsSection subjectId={s.id} />
 
           <Section
             title="Esami e appelli"

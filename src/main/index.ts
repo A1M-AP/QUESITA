@@ -27,10 +27,15 @@ import { applyPendingOperation, inspectBackup, scheduleReset, scheduleRestore, t
 import { IMPORTED_PREFIX } from '../db/backups'
 import { readdirSync } from 'node:fs'
 import { SqliteAiUsageStore } from '../db/aiUsageStore'
-import { createCloudAi, estimateCloud, scopeOf } from '../core/ai/cloudVerifier'
+import { createCloudAi, estimateCloud, localDay, scopeOf } from '../core/ai/cloudVerifier'
 import { createAiSettingsService } from '../core/ai/settingsService'
 import { PROTECTED_SETTINGS, usesCloudAi, usesLocalAi } from '../core/settings'
+import { createSearchService, SEARCH_PROVIDER_INFO, searchSettings } from '../core/search/service'
 import type { Verifier } from '../core/verification/types'
+import { SqliteLessonStore } from '../db/lessonStore'
+import { createLessonService, isRiskyFile, LESSON_FILE_MAX_BYTES, LESSON_FILES_PER_ADD, sanitizeFileName } from '../core/lessons/service'
+import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -150,6 +155,35 @@ function registerIpc(result: OpenResult): void {
     isOnline: () => net.isOnline(),
     estimate: (n) => estimateCloud(n, settings.get().aiProviders.find((p) => scopeOf(p) === 'cloud' && cloud.providerState(p).ready))
   })
+  const BRAVE_KEY = 'search:brave'
+  const search = createSearchService({
+    settings: () => settings.get().search,
+    offline: () => settings.get().offlineMode || !net.isOnline(),
+    braveKey: () => secrets.get(BRAVE_KEY),
+    usage: {
+      today: () => {
+        const u = settings.get().searchUsage
+        return u.day === localDay(new Date()) ? u.count : 0
+      },
+      add: () => {
+        const day = localDay(new Date())
+        const u = settings.get().searchUsage
+        settings.update({ searchUsage: { day, count: (u.day === day ? u.count : 0) + 1 } })
+      }
+    }
+  })
+  const searchStatus = () => {
+    const s = settings.get()
+    return {
+      settings: s.search,
+      offline: s.offlineMode,
+      today: s.searchUsage.day === localDay(new Date()) ? s.searchUsage.count : 0,
+      encryption: secrets.status(),
+      braveKeyHint: secrets.hint(BRAVE_KEY),
+      enabled: search.enabled(),
+      providers: SEARCH_PROVIDER_INFO
+    }
+  }
   const enqueue = (ids: string[], reason: string) => {
     try {
       const n = verification.enqueueMany(ids, reason)
@@ -164,6 +198,22 @@ function registerIpc(result: OpenResult): void {
   }
   const service = createService(repository, undefined, { onQuestionSaved: (id) => enqueue([id], 'modifica') })
   const quiz = createQuizService(new SqliteQuizStore(db), repository)
+  const lessons = createLessonService(new SqliteLessonStore(db), repository)
+  const lessonDir = (lessonId: string) => join(paths.lessons, lessonId)
+  const lessonFilePath = (f: { lessonId: string; storedName: string }) => {
+    // Solo percorsi dentro la cartella delle lezioni, costruiti dall'app.
+    if (basename(f.storedName) !== f.storedName || basename(f.lessonId) !== f.lessonId) throw notFoundError('File')
+    return join(lessonDir(f.lessonId), f.storedName)
+  }
+  // Cartelle di lezioni eliminate (anche insieme alla materia o al corso): si rimuovono all'avvio.
+  try {
+    const known = new Set(lessons.allIds())
+    for (const d of existsSync(paths.lessons) ? readdirSync(paths.lessons) : []) {
+      if (!known.has(d)) void rm(join(paths.lessons, d), { recursive: true, force: true })
+    }
+  } catch (e) {
+    log.error('Pulizia delle cartelle delle lezioni non riuscita', e)
+  }
   const importStore = new SqliteImportStore(db)
   const imports = createImportService(importStore, repository, { onImported: (ids) => enqueue(ids, 'importazione') })
 
@@ -300,6 +350,32 @@ function registerIpc(result: OpenResult): void {
       return verification.summary()
     },
     aiStatus: () => ai.status(),
+    searchStatus,
+    searchUpdate: (patch) => {
+      const next = searchSettings.parse({ ...settings.get().search, ...(patch as object) })
+      settings.update({ search: next })
+      log.info(`Ricerca fonti: ${(['wikipedia', 'brave'] as const).filter((p) => next[p]).join(', ') || 'nessun servizio attivo'}`)
+      return searchStatus()
+    },
+    searchSetBraveKey: (key) => {
+      const k = typeof key === 'string' ? key.trim() : ''
+      if (k.length < 8 || k.length > 200 || /\s/.test(k)) throw new UserFacingError('Chiave non valida', 'validation', { key: 'Chiave non valida' })
+      secrets.set(BRAVE_KEY, k)
+      log.info('Chiave del servizio di ricerca salvata (cifrata)')
+      return searchStatus()
+    },
+    searchDeleteBraveKey: () => {
+      secrets.delete(BRAVE_KEY)
+      log.info('Chiave del servizio di ricerca eliminata')
+      return searchStatus()
+    },
+    searchForQuestion: async (questionId) => {
+      const q = typeof questionId === 'string' ? repository.getQuestion(questionId) : null
+      if (!q) throw new UserFacingError('Domanda non trovata', 'not_found')
+      const r = await search.search(q.text)
+      log.info(`Ricerca fonti eseguita (${r.results.length} risultati${r.errors.length ? `, ${r.errors.length} servizi in errore` : ''})`)
+      return r
+    },
     aiUpdateOptions: (patch) => {
       const r = ai.updateOptions(patch)
       runner?.kick()
@@ -318,6 +394,84 @@ function registerIpc(result: OpenResult): void {
       runner?.kick()
       return n
     },
+    dashboardSubjects: () => {
+      const today = new Date().toISOString().slice(0, 10)
+      return service.listCourses().flatMap((c) =>
+        service.listSubjects(c.id).map((s) => {
+          const exams = service
+            .listExams(s.id)
+            .filter((e) => e.date && e.date >= today)
+            .sort((a, b) => (a.date! < b.date! ? -1 : 1))
+          return {
+            id: s.id,
+            name: s.name,
+            courseId: c.id,
+            courseName: c.name,
+            panieri: service.listPanieri(s.id).map((p) => ({ id: p.id, name: p.name, questionCount: p.questionCount })),
+            lessons: lessons.list(s.id).map((l) => ({ id: l.id, title: l.title, fileCount: l.files.length })),
+            nextExam: exams[0] ? { name: exams[0].name, date: exams[0].date! } : null
+          }
+        })
+      )
+    },
+    lessonList: (subjectId) => lessons.list(subjectId),
+    lessonCreate: (input) => lessons.create(input),
+    lessonUpdate: (id, input) => lessons.update(id, input),
+    lessonDelete: (id) => {
+      const l = lessons.get(id)
+      lessons.delete(l.id)
+      void rm(lessonDir(l.id), { recursive: true, force: true })
+    },
+    lessonMove: (id, direction) => lessons.move(id, direction),
+    lessonAddFiles: async (lessonId) => {
+      const l = lessons.get(lessonId)
+      const choice = await dialog.showOpenDialog(mainWindow!, {
+        title: `Aggiungi file a “${l.title}”`,
+        properties: ['openFile', 'multiSelections']
+      })
+      if (choice.canceled || choice.filePaths.length === 0) return null
+      if (choice.filePaths.length > LESSON_FILES_PER_ADD) {
+        throw new UserFacingError(`Puoi aggiungere al massimo ${LESSON_FILES_PER_ADD} file alla volta.`, 'validation')
+      }
+      await mkdir(lessonDir(l.id), { recursive: true })
+      const skipped: string[] = []
+      for (const src of choice.filePaths) {
+        const info = await stat(src)
+        if (!info.isFile() || info.size > LESSON_FILE_MAX_BYTES) {
+          skipped.push(basename(src))
+          continue
+        }
+        const name = sanitizeFileName(basename(src))
+        const storedName = `${randomUUID().slice(0, 8)}-${name}`
+        await copyFile(src, join(lessonDir(l.id), storedName))
+        lessons.addFile(l.id, { name, storedName, sizeBytes: info.size })
+      }
+      log.info(`File aggiunti a una lezione: ${choice.filePaths.length - skipped.length}`)
+      if (skipped.length) throw new UserFacingError(`Non aggiunti (oltre 1 GB o non validi): ${skipped.join(', ')}`, 'validation')
+      return lessons.get(l.id)
+    },
+    lessonOpenFile: async (fileId) => {
+      const f = lessons.getFile(fileId)
+      const file = lessonFilePath(f)
+      if (!existsSync(file)) throw new UserFacingError('Il file non si trova più nella cartella dati.', 'not_found')
+      if (isRiskyFile(f.name)) {
+        shell.showItemInFolder(file)
+        return 'shown'
+      }
+      const err = await shell.openPath(file)
+      if (err) throw new UserFacingError(`Impossibile aprire il file: ${err}`, 'conflict')
+      return 'opened'
+    },
+    lessonShowFile: (fileId) => {
+      const f = lessons.getFile(fileId)
+      shell.showItemInFolder(lessonFilePath(f))
+    },
+    lessonDeleteFile: (fileId) => {
+      const f = lessons.deleteFile(fileId)
+      void rm(lessonFilePath(f), { force: true })
+      return lessons.get(f.lessonId)
+    },
+
     quizCreate: (input) => quiz.createSession(input),
     quizGet: (id) => quiz.getSession(id),
     quizAnswer: (id, itemId, answer) => quiz.answer(id, itemId, answer),
@@ -325,7 +479,14 @@ function registerIpc(result: OpenResult): void {
     quizList: (limit) => quiz.listSessions(limit),
     quizDelete: (id) => quiz.deleteSession(id),
     quizProgress: () => quiz.progress(),
-    quizSourceCounts: (paniereIds) => quiz.sourceCounts(paniereIds),
+    quizSourceCounts: (paniereIds, keyword) => quiz.sourceCounts(paniereIds, keyword),
+    studyList: (filter) => quiz.study(filter),
+    questionSetMarked: (id, marked) => quiz.setMarked(id, marked),
+    quizResetProgress: (input) => {
+      const n = quiz.resetProgress(input)
+      log.info(`Progressi quiz azzerati (${n} domande)`)
+      return n
+    },
 
     backupInspect: (name) => {
       const file = backupFile(name)
@@ -436,7 +597,7 @@ app.whenReady().then(() => {
     dataRoot: paths.root,
     database: paths.database,
     backupDir: paths.backups,
-    extraPaths: [paths.secrets, paths.archive]
+    extraPaths: [paths.secrets, paths.archive, paths.lessons]
   })
   if (lastOperation) {
     log.info(

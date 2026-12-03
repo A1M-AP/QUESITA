@@ -22,7 +22,7 @@ export function fromZodError(error: ZodError): UserFacingError {
   return new UserFacingError(first, 'validation', fields)
 }
 
-const FEMININE = new Set(['Domanda', 'Materia'])
+const FEMININE = new Set(['Domanda', 'Materia', 'Lezione'])
 
 export function notFound(what: string): UserFacingError {
   const suffix = FEMININE.has(what) ? 'a' : 'o'

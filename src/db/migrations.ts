@@ -239,6 +239,46 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_quiz_items_session ON quiz_items(session_id, position);
       CREATE INDEX idx_quiz_items_question ON quiz_items(question_id, answered_at);
     `
+  },
+  {
+    version: 6,
+    name: 'lezioni delle materie con file allegati; domande preferite e azzeramento dei progressi',
+    sql: `
+      CREATE TABLE lessons (
+        id TEXT PRIMARY KEY,
+        subject_id TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_lessons_subject ON lessons(subject_id, position);
+
+      -- I file sono nella cartella dati (lezioni/<id lezione>/); qui solo nome, dimensione e data.
+      CREATE TABLE lesson_files (
+        id TEXT PRIMARY KEY,
+        lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        stored_name TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        added_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_lesson_files_lesson ON lesson_files(lesson_id, added_at);
+
+      -- Domande segnate dall'utente per ripassarle (segnalibro).
+      CREATE TABLE question_marks (
+        question_id TEXT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+      );
+
+      -- Azzeramento dei progressi: le risposte date prima di reset_at non contano più per "affrontate" e "sbagliate".
+      -- Lo storico delle sessioni resta com'è.
+      CREATE TABLE question_progress_resets (
+        question_id TEXT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+        reset_at TEXT NOT NULL
+      );
+    `
   }
 ]
 

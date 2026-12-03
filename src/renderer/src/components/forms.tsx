@@ -169,5 +169,6 @@ export function impactText(impact: DeleteImpact | null): string {
   if (impact.exams) parts.push(plural(impact.exams, 'esame', 'esami'))
   if (impact.panieri) parts.push(plural(impact.panieri, 'paniere', 'panieri'))
   if (impact.questions) parts.push(plural(impact.questions, 'domanda', 'domande'))
+  if (impact.lessons) parts.push(plural(impact.lessons, 'lezione con i file allegati', 'lezioni con i file allegati'))
   return parts.length ? `Verranno eliminati anche: ${parts.join(', ')}.` : 'Non contiene altri elementi.'
 }

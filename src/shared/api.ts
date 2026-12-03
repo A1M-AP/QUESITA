@@ -13,8 +13,20 @@ import type { QuestionVerificationView } from '../core/verification/service'
 import type { ManualReviewInput, QueueSummary } from '../core/verification/types'
 import type { AiSettingsService } from '../core/ai/settingsService'
 import type { AppliedOperation, BackupCheck } from '../db/restore'
-import type { NewQuizInput, QuizAnswerInput, QuizProgress, QuizSession, QuizSource, QuizView } from '../core/quiz/types'
+import type { SEARCH_PROVIDER_INFO, SearchProviderId, SearchResult, SearchSettings } from '../core/search/service'
+import type { NewQuizInput, QuestionFilter, QuizAnswerInput, QuizProgress, QuizSession, QuizSource, QuizView, StudyItem } from '../core/quiz/types'
 import type { AiMode, ProviderKind } from '../core/settings'
+import type { Lesson, LessonInput } from '../core/lessons/service'
+
+export interface DashboardSubject {
+  id: string
+  name: string
+  courseId: string
+  courseName: string
+  panieri: Array<{ id: string; name: string; questionCount: number }>
+  lessons: Array<{ id: string; title: string; fileCount: number }>
+  nextExam: { name: string; date: string } | null
+}
 
 export type AiStatus = Awaited<ReturnType<AiSettingsService['status']>>
 
@@ -102,7 +114,18 @@ export interface AppMethods {
   quizList(limit?: number): QuizSession[]
   quizDelete(sessionId: string): void
   quizProgress(): QuizProgress
-  quizSourceCounts(paniereIds: string[]): Record<QuizSource, number>
+  searchStatus(): SearchStatus
+  searchUpdate(patch: Partial<SearchSettings>): SearchStatus
+  searchSetBraveKey(key: string): SearchStatus
+  searchDeleteBraveKey(): SearchStatus
+  /** Cerca fonti per il testo della domanda con i servizi attivati dall'utente. */
+  searchForQuestion(questionId: string): Promise<{ query: string; results: SearchResult[]; errors: string[] }>
+  quizSourceCounts(paniereIds: string[], keyword?: string): Record<QuizSource, number>
+  /** Lettura: domande con la risposta esatta indicata dalla fonte. */
+  studyList(filter: QuestionFilter): { items: StudyItem[]; total: number; truncated: boolean }
+  questionSetMarked(questionId: string, marked: boolean): void
+  /** Azzera affrontate/sbagliate (e se richiesto le preferite) per i panieri indicati, o per tutti. */
+  quizResetProgress(input: { paniereIds?: string[]; progress?: boolean; marks?: boolean }): number
 
   /** Controlla una copia della cartella dei backup (per nome file). */
   backupInspect(name: string): BackupCheck & { name: string }
@@ -114,6 +137,20 @@ export interface AppMethods {
   dataClear(what: 'verifications' | 'quiz' | 'aiUsage' | 'archive'): void
   /** Programma la cancellazione di tutti i dati (con copia di sicurezza) e riavvia l'app. */
   dataDeleteAll(): void
+
+  /** Materie con i loro panieri e lezioni, per la dashboard. */
+  dashboardSubjects(): DashboardSubject[]
+  lessonList(subjectId: string): Lesson[]
+  lessonCreate(input: LessonInput): Lesson
+  lessonUpdate(id: string, input: { title: string; notes: string }): Lesson
+  lessonDelete(id: string): void
+  lessonMove(id: string, direction: 'up' | 'down'): void
+  /** Sceglie uno o più file (di qualsiasi tipo) e li copia nella lezione. null se annullato. */
+  lessonAddFiles(lessonId: string): Promise<Lesson | null>
+  /** Apre il file con il programma predefinito; i file eseguibili vengono solo mostrati nella cartella. */
+  lessonOpenFile(fileId: string): Promise<'opened' | 'shown'>
+  lessonShowFile(fileId: string): void
+  lessonDeleteFile(fileId: string): Lesson
 
   /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
@@ -132,3 +169,13 @@ export interface ApiError {
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError }
 
 export const IPC_CHANNEL = 'quesita:call'
+
+export interface SearchStatus {
+  settings: SearchSettings
+  offline: boolean
+  today: number
+  encryption: { available: boolean; reason?: string }
+  braveKeyHint: string | null
+  enabled: SearchProviderId[]
+  providers: typeof SEARCH_PROVIDER_INFO
+}

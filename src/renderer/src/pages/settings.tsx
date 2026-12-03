@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { AppSettings } from '../../../core/settings'
 import { call, errorMessage } from '../api'
 import { AiSettingsSection } from './ai'
+import { SearchSettingsSection } from './search'
 import { ConfirmDialog, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { Icon } from '../components/icons'
 
@@ -297,6 +298,8 @@ export function SettingsPage({ onThemeChange }: { onThemeChange: (t: AppSettings
       </Section>
 
       <AiSettingsSection />
+
+      <SearchSettingsSection />
 
       <Section title="Cancella dati" icon="trash">
         <p className="muted">Ogni cancellazione chiede conferma. Corsi, panieri e domande restano, salvo “Elimina tutti i dati”.</p>

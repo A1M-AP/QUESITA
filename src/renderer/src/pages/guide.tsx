@@ -163,6 +163,13 @@ const SECTIONS: GuideSection[] = [
           Senza AI i controlli locali non confrontano la risposta con fonti: non dichiarano mai una domanda “verificata”, ma
           segnalano quelle da rivedere. Puoi sempre registrare una <strong>revisione manuale</strong> dal dettaglio della domanda.
         </Tip>
+        <h3>Cercare fonti sul web</h3>
+        <p>
+          Nella revisione manuale il pulsante <strong>Cerca fonti sul web</strong> cerca il testo della domanda con i servizi gratuiti che
+          hai attivato in <Go to={{ page: 'settings' }}>Impostazioni › Ricerca fonti</Go> (Wikipedia senza chiave, Brave Search con la tua
+          chiave). Con “Usa come fonte” il risultato (titolo, indirizzo e anteprima reali) entra tra le fonti della revisione. Apri
+          sempre la pagina e controlla che confermi la risposta.
+        </p>
       </>
     )
   },
@@ -214,10 +221,28 @@ const SECTIONS: GuideSection[] = [
             alla fine.
           </li>
           <li>
-            <strong>Simulazione d’esame</strong>: la correzione arriva solo alla fine.
+            <strong>Simulazione d’esame</strong>: la correzione arriva solo alla fine. Puoi impostare un <strong>tempo</strong> (allo
+            scadere la simulazione si chiude da sola) e un <strong>punteggio</strong> con i punti per risposta giusta, sbagliata (anche
+            negativi) e non data.
           </li>
           <li>
-            <strong>Ripasso</strong>: un clic per le domande sbagliate l’ultima volta, quelle da rivedere o mai affrontate.
+            <strong>Ripasso</strong>: un clic per le domande sbagliate l’ultima volta, le <strong>preferite</strong>, quelle da rivedere
+            o mai affrontate.
+          </li>
+          <li>
+            <strong>Parole chiave</strong>: limita quiz e lettura alle domande che contengono certe parole.
+          </li>
+          <li>
+            <strong>Preferite</strong>: segna una domanda con il pulsante “Segna” nel quiz o con il segnalibro nella lettura.
+          </li>
+          <li>
+            <strong>Lettura</strong>: tutte le domande con la risposta esatta evidenziata, filtrabili per paniere, parole chiave,
+            sbagliate o preferite. Puoi nascondere le risposte e scoprirle una alla volta, <strong>ascoltarle</strong> ad alta voce
+            (velocità da 1× a 2×) e <strong>stamparle o salvarle in PDF</strong>.
+          </li>
+          <li>
+            <strong>Azzera progressi</strong>: per tutti i panieri o per uno solo, le domande tornano “mai affrontate” (e, se vuoi,
+            togli le preferite). Lo storico delle sessioni resta.
           </li>
           <li>
             <strong>Domande aperte</strong>: scrivi la tua risposta, guarda quella della fonte e indica tu se era giusta.
@@ -228,7 +253,7 @@ const SECTIONS: GuideSection[] = [
           per paniere contano solo le risposte che hai dato davvero.
         </p>
         <p>
-          <Go to={{ page: 'quiz' }}>Inizia un quiz</Go>
+          <Go to={{ page: 'quiz' }}>Inizia un quiz</Go> · <Go to={{ page: 'study' }}>Apri la lettura</Go>
         </p>
       </>
     )

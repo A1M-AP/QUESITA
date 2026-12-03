@@ -75,7 +75,7 @@ describe('struttura e cancellazioni', () => {
     service.createQuestion(mc(paniere.id))
     service.createQuestion(mc(paniere.id, 'Seconda domanda?'))
 
-    expect(service.courseDeleteImpact(course.id)).toEqual({ subjects: 1, exams: 1, panieri: 1, questions: 2 })
+    expect(service.courseDeleteImpact(course.id)).toEqual({ lessons: 0, subjects: 1, exams: 1, panieri: 1, questions: 2 })
     service.deleteCourse(course.id)
     const counts = service.dashboard().counts
     expect(counts).toEqual({ courses: 0, subjects: 0, panieri: 0, questions: 0, exams: 0 })

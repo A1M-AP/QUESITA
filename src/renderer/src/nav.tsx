@@ -15,6 +15,7 @@ export type Route =
   | { page: 'verification' }
   | { page: 'quiz' }
   | { page: 'quiz-session'; id: string }
+  | { page: 'study'; paniereId?: string; source?: 'all' | 'wrong' | 'unseen' | 'marked' | 'review' }
   | { page: 'settings' }
   | { page: 'guide'; section?: string }
 

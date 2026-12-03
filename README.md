@@ -5,12 +5,15 @@
 QUESITA è un'applicazione desktop per Windows per organizzare i panieri universitari, inserire domande e
 risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'esame.
 
-> Stato: versione 0.8.0. Tutte le milestone previste sono completate; la 0.8.0 rinnova l'interfaccia e aggiunge la guida. Questo README descrive solo ciò che è realmente implementato.
+> Stato: versione 0.9.0. Tutte le milestone previste sono completate; la 0.9.0 aggiunge lezioni, lettura delle domande con le risposte, preferite, simulazioni con tempo e punteggio, azzeramento dei progressi e servizi gratuiti (ricerca fonti e AI). Questo README descrive solo ciò che è realmente implementato.
 
 ## Cosa funziona oggi
 
 - Corsi, materie, esami (appelli con data) e panieri: creazione, modifica ed eliminazione con conferma
   che mostra cosa verrà eliminato insieme all'elemento.
+- **Lezioni** in ogni materia: titolo, appunti e **file di qualsiasi tipo** (PDF, slide, audio, video, immagini,
+  documenti…, fino a 1 GB ciascuno). I file vengono copiati nella cartella dati (`lezioni\`) e si aprono con il
+  programma predefinito di Windows; i file eseguibili o script non vengono mai aperti, solo mostrati nella cartella.
 - Domande a scelta multipla (da 2 a 26 opzioni) e domande aperte, inserite manualmente o importate da file
   (vedi [Importazione](#importazione-da-csv-e-pdf)).
 - **Risposta originale** separata da qualunque verifica: per la scelta multipla si marcano le opzioni
@@ -21,9 +24,11 @@ risposte, seguirne la verifica ed esercitarsi con quiz, ripasso e simulazioni d'
 - Dettaglio della domanda con risposta originale, riquadro "Verifica" (stato, esito, spiegazione, fonti,
   storico, revisione manuale) e, per le domande importate, la provenienza (file, pagina, lezione,
   numero, affidabilità della lettura e risposta trovata nel documento).
-- **Quiz e ripasso** (vedi [Quiz e ripasso](#quiz-e-ripasso)): esercitazioni, simulazioni d'esame e ripasso
-  delle domande sbagliate, con progressi per paniere.
-- Dashboard con conteggi reali, riquadro di studio, panieri recenti e prossimi esami.
+- **Quiz e ripasso** (vedi [Quiz e ripasso](#quiz-e-ripasso)): esercitazioni, simulazioni d'esame con tempo e
+  punteggio, ripasso di sbagliate e preferite, filtro per parole chiave, **lettura** delle domande con le risposte
+  esatte (anche ad alta voce e in stampa) e azzeramento dei progressi.
+- Dashboard con conteggi reali, riquadro di studio, **le tue materie** (ciascuna con i suoi panieri e le sue
+  lezioni) e prossimi esami.
 - Impostazioni: tema (sistema, chiaro, scuro), cartella dati, copie di sicurezza manuali e automatiche,
   esportazione e **ripristino** di una copia, **cancellazione dei dati** per categoria o completa.
 - Interfaccia in italiano, navigabile da tastiera, con stati di caricamento, vuoto ed errore, icone su pulsanti,
@@ -173,6 +178,25 @@ marchio o modello è fisso: scegli il tipo di API, l'indirizzo e il nome del mod
   in attesa). Chiave rifiutata: il lavoro si ferma subito senza ripetere richieste; limiti del servizio, errori
   di rete o del server: nuovo tentativo con attese crescenti.
 - **Log**: registrano solo eventi (provider aggiunto, chiave salvata, consenso), mai chiavi, prompt o risposte.
+- **Servizi con piano gratuito**: un clic aggiunge un provider già compilato per Google Gemini (piano gratuito di
+  AI Studio), Groq od OpenRouter (modelli gratuiti), tutti tramite API compatibile Chat Completions. Servono
+  comunque la tua chiave e il consenso. Limiti, modelli e condizioni li decide il fornitore e possono cambiare; nei
+  piani gratuiti alcuni fornitori possono usare i dati inviati per migliorare i propri servizi.
+
+### Ricerca fonti (servizi gratuiti)
+
+In **Impostazioni › Ricerca fonti** puoi attivare servizi di ricerca da usare nella **revisione manuale** di una
+domanda (pulsante "Cerca fonti sul web"). Tutti sono disattivati per impostazione predefinita.
+
+- **Wikipedia**: gratuito e senza chiave, nella lingua che scegli.
+- **Brave Search**: ricerca su tutto il web con la tua chiave (piano gratuito con crediti mensili), cifrata come
+  le chiavi AI.
+- La ricerca Google programmabile (Custom Search JSON API) non è inclusa: non accetta nuovi clienti e chiude a
+  gennaio 2027.
+- Viene inviato solo il testo della domanda (accorciato), e solo quando premi il pulsante. Niente in modalità
+  offline. Limite giornaliero di ricerche (predefinito 50).
+- I risultati sono quelli restituiti dal servizio (titolo, indirizzo https, anteprima): QUESITA non li genera e
+  non li considera una verifica. "Usa come fonte" li aggiunge alle fonti della revisione, che salvi tu.
 
 ## Quiz e ripasso
 
@@ -182,8 +206,20 @@ inserita): la correzione non si basa mai su un esito dell'AI. Funziona completam
 - **Esercitazione**: scegli panieri, tipi di domanda (scelta multipla, aperte), numero di domande e se vedere
   la correzione subito o alla fine.
 - **Simulazione d'esame**: la correzione arriva solo alla fine.
-- **Ripasso**: pulsanti rapidi per le domande sbagliate l'ultima volta, quelle segnalate "da rivedere" dalla
-  verifica e quelle mai affrontate.
+- **Simulazione personalizzata**: tempo massimo in minuti (allo scadere la sessione si chiude e le risposte
+  oltre il tempo non vengono accettate) e punteggio facoltativo con punti per risposta giusta, sbagliata (anche
+  negativi, es. -0,25) e non data.
+- **Ripasso**: pulsanti rapidi per le domande sbagliate l'ultima volta, le **preferite**, quelle segnalate "da
+  rivedere" dalla verifica e quelle mai affrontate.
+- **Parole chiave**: quiz e lettura possono limitarsi alle domande che contengono tutte le parole indicate.
+- **Preferite**: pulsante "Segna" durante il quiz e segnalibro nella lettura.
+- **Lettura** (menu Studio › Lettura): tutte le domande con la risposta esatta della fonte evidenziata, filtrabili
+  per paniere, parole chiave, sbagliate, mai affrontate o preferite. Si possono nascondere le risposte e scoprirle
+  una alla volta, **ascoltare** domanda e risposta con la sintesi vocale di Windows (da 1× a 2×) e **stampare o
+  salvare in PDF**. Un pulsante avvia un quiz sulle stesse domande.
+- **Azzera progressi**: per tutti i panieri o per uno solo, le domande tornano "mai affrontate" e spariscono da
+  "sbagliate"; facoltativamente si tolgono anche le preferite. Lo storico delle sessioni resta (si cancella da
+  Impostazioni › Cancella dati).
 - Domande e opzioni sono mescolate. Nella scelta multipla si possono selezionare più opzioni (anche con le
   lettere della tastiera); la risposta è giusta solo se coincide esattamente con quella indicata dalla fonte.
 - Le domande aperte si **autovalutano**: scrivi la risposta (facoltativo), mostra quella della fonte e indica
@@ -223,9 +259,9 @@ Comandi utili:
 
 `npm run dist:win` produce due versioni, entrambe senza installazione e senza diritti di amministratore:
 
-- `release\QUESITA-0.8.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
+- `release\QUESITA-0.9.0-portable.exe`: un solo file. Si estrae in una cartella temporanea a ogni avvio,
   quindi l'apertura richiede qualche secondo in più.
-- `release\QUESITA-0.8.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
+- `release\QUESITA-0.9.0-win.zip`: da estrarre in una cartella (ad esempio `D:\QUESITA-app`) e avviare con
   `QUESITA.exe`. **Si apre più in fretta** perché non deve estrarsi ogni volta.
 
 Le due versioni usano la stessa cartella dati. Al primo avvio Windows SmartScreen può mostrare un
@@ -249,6 +285,7 @@ QUESITA\
   credenziali.json      chiavi API cifrate con il sistema (solo se ne salvi una)
   backup\               copie di sicurezza
   archivio\             copie dei file importati (solo se lo scegli durante l'importazione)
+  lezioni\              file allegati alle lezioni (una cartella per lezione)
   logs\quesita.log      registro tecnico: solo eventi ed errori, mai il testo delle domande
   electron\             cache interna dell'interfaccia
 ```
@@ -272,6 +309,9 @@ modificarlo: in quel caso usa la versione più recente.
 - **Esporta copia…**: salva una copia del database dove preferisci (ad esempio su un disco esterno).
 - **Pre-migrazione**: creata prima di ogni aggiornamento dello schema. Non viene mai eliminata automaticamente.
 - **Di sicurezza** (`sicurezza-…`): creata in automatico prima di un ripristino o di una cancellazione completa.
+
+Le copie contengono il database (domande, lezioni, quiz, impostazioni), **non** i file allegati alle lezioni:
+per salvarli copia anche la cartella `lezioni\` della cartella dati.
 
 ### Ripristino
 
@@ -348,7 +388,7 @@ Scelte principali:
 - **Sicurezza**: `contextIsolation`, `sandbox`, niente Node.js nell'interfaccia, Content Security Policy,
   navigazione esterna bloccata, IPC con elenco chiuso di operazioni e input validati nel processo principale.
 
-### Modello dati (schema v5)
+### Modello dati (schema v6)
 
 ```
 courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
@@ -356,6 +396,7 @@ courses 1─* subjects 1─* panieri 1─* questions 1─* question_options
 questions 1─* verification_jobs (coda)     questions 1─* verifications 1─* verification_sources
 app_settings (chiave/valore)   ai_usage (giorno, provider: richieste, token, errori)   schema_migrations
 quiz_sessions 1─* quiz_items ─? questions (copia del testo e della risposta al momento della sessione)
+subjects 1─* lessons 1─* lesson_files      questions 1─? question_marks (preferite)   questions 1─? question_progress_resets
 ```
 
 `import_batches` conserva le bozze di importazione e il riepilogo di quelle completate. Le domande importate
@@ -373,6 +414,10 @@ le chiavi no (sono nel file cifrato `credenziali.json`).
 `quiz_sessions` e `quiz_items` (v5) salvano le sessioni di quiz: ogni elemento conserva una copia di testo,
 opzioni e risposta della fonte, oltre alla risposta data e all'esito. Se la domanda viene eliminata la sessione
 resta (il collegamento diventa vuoto). I progressi si calcolano da queste tabelle.
+
+`lessons` e `lesson_files` (v6) descrivono lezioni e file allegati (nome, dimensione, data); i file sono nella
+cartella `lezioni\`. `question_marks` contiene le preferite; `question_progress_resets` la data dell'ultimo
+azzeramento per domanda: le risposte precedenti restano nello storico ma non contano più nei progressi.
 
 Le cancellazioni sono a cascata, sempre precedute da una conferma con il riepilogo degli elementi coinvolti.
 `questions.original_answer_text` e `question_options.is_original_correct` contengono **solo** la risposta

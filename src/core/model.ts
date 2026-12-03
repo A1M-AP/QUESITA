@@ -117,6 +117,8 @@ export interface DashboardSummary {
 
 /** Quante entità dipendenti verrebbero eliminate insieme a un elemento. */
 export interface DeleteImpact {
+  /** Lezioni (con i file allegati) che verrebbero eliminate. */
+  lessons: number
   subjects: number
   exams: number
   panieri: number

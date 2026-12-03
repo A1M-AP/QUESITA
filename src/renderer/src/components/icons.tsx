@@ -4,6 +4,16 @@
  */
 import {
   Archive,
+  AudioLines,
+  Bookmark,
+  BookmarkCheck,
+  FileImage,
+  FileVideo,
+  Paperclip,
+  Presentation,
+  Timer,
+  Globe,
+  RotateCcwSquare,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -78,6 +88,16 @@ import {
 
 export const ICONS = {
   archive: Archive,
+  audio: AudioLines,
+  bookmark: Bookmark,
+  bookmarked: BookmarkCheck,
+  image: FileImage,
+  video: FileVideo,
+  paperclip: Paperclip,
+  lesson: Presentation,
+  timer: Timer,
+  globe: Globe,
+  reset: RotateCcwSquare,
   back: ArrowLeft,
   next: ArrowRight,
   book: BookOpen,

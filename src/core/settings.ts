@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { searchSettings } from './search/service'
 
 export const THEMES = ['system', 'light', 'dark'] as const
 
@@ -43,6 +44,34 @@ export const PROVIDER_PRESETS: Record<ProviderKind, { baseUrl: string; model: st
   anthropic: { baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5-5' },
   'openai-compatible': { baseUrl: 'https://', model: '' }
 }
+
+/**
+ * Servizi AI cloud che offrono un piano gratuito con API compatibile Chat Completions.
+ * Sono solo suggerimenti modificabili: limiti, modelli e condizioni li decide il fornitore e possono cambiare.
+ */
+export const FREE_AI_PRESETS = [
+  {
+    name: 'Google Gemini (piano gratuito)',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-flash-latest',
+    keyPage: 'https://aistudio.google.com/apikey',
+    note: 'Chiave gratuita da Google AI Studio. Nel piano gratuito Google può usare i contenuti inviati per migliorare i propri servizi.'
+  },
+  {
+    name: 'Groq (piano gratuito)',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'llama-3.3-70b-versatile',
+    keyPage: 'https://console.groq.com/keys',
+    note: 'Modelli aperti molto veloci, con limiti di richieste al minuto e al giorno.'
+  },
+  {
+    name: 'OpenRouter (modelli gratuiti)',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: '',
+    keyPage: 'https://openrouter.ai/settings/keys',
+    note: 'Molti modelli, alcuni gratuiti (il nome termina con “:free”). Scegli il modello dall’elenco sul sito.'
+  }
+] as const
 
 /**
  * Indirizzo del servizio: https obbligatorio; http solo verso questo computer (servizi locali).
@@ -98,10 +127,14 @@ export const appSettings = z.object({
   /** Numero massimo di richieste cloud al giorno, per tutti i provider insieme. */
   aiDailyLimit: z.number().int().min(1).max(10_000).default(100),
   /** Oltre questo numero di domande in coda la verifica cloud si mette in pausa e chiede conferma. */
-  aiBulkThreshold: z.number().int().min(1).max(10_000).default(20)
+  aiBulkThreshold: z.number().int().min(1).max(10_000).default(20),
+  /** Servizi gratuiti di ricerca fonti: tutti disattivati finché l'utente non li attiva. */
+  search: searchSettings.default(searchSettings.parse({})),
+  /** Ricerche fatte oggi (giorno locale AAAA-MM-GG), per il limite giornaliero. */
+  searchUsage: z.object({ day: z.string().max(10), count: z.number().int().min(0) }).default({ day: '', count: 0 })
 })
 export type AppSettings = z.output<typeof appSettings>
 export const DEFAULT_SETTINGS: AppSettings = appSettings.parse({})
 
 /** Chiavi che la schermata Impostazioni generica non può modificare (hanno metodi dedicati e controlli). */
-export const PROTECTED_SETTINGS = ['aiProviders'] as const
+export const PROTECTED_SETTINGS = ['aiProviders', 'search', 'searchUsage'] as const

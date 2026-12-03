@@ -9,6 +9,7 @@ export interface DataPaths {
   logs: string
   /** Copie dei file importati, solo se l'utente sceglie di archiviarle. */
   archive: string
+  lessons: string
   /** Chiavi dei provider AI, cifrate con il gestore credenziali del sistema operativo. Mai nel database o nei backup. */
   secrets: string
   /** Come è stata scelta la cartella, per mostrarlo nelle impostazioni. */
@@ -48,6 +49,7 @@ export function resolveDataPaths(opts: {
     backups: join(root, 'backup'),
     logs: join(root, 'logs'),
     archive: join(root, 'archivio'),
+    lessons: join(root, 'lezioni'),
     secrets: join(root, 'credenziali.json'),
     mode
   }

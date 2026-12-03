@@ -1,6 +1,6 @@
 import type { Id, QuestionKind } from '../core/model'
 import type { QuizItemRecord, QuizSessionRecord, QuizStore } from '../core/quiz/service'
-import type { QuizOutcome, QuizProgress, QuizSession, QuizSource } from '../core/quiz/types'
+import type { QuizOutcome, QuizProgress, QuizScoring, QuizSession, QuizSource } from '../core/quiz/types'
 import type { VerificationState } from '../core/verification/types'
 import { transaction, type Db } from './database'
 
@@ -16,9 +16,34 @@ const json = <T>(v: unknown, fallback: T): T => {
 /** Domanda con una risposta indicata dalla fonte: l'unica che si può correggere in un quiz. */
 const HAS_ANSWER = `((q.kind = 'open' AND TRIM(q.original_answer_text) <> '')
   OR (q.kind = 'multiple_choice' AND EXISTS (SELECT 1 FROM question_options o WHERE o.question_id = q.id AND o.is_original_correct = 1)))`
-/** Esito dell'ultima risposta data (le domande saltate non contano). */
+/** Esito dell'ultima risposta data dopo l'eventuale azzeramento (le domande saltate non contano). */
 const LAST_OUTCOME = `(SELECT i.outcome FROM quiz_items i WHERE i.question_id = q.id AND i.outcome IN ('correct', 'wrong')
+  AND i.answered_at > COALESCE((SELECT r.reset_at FROM question_progress_resets r WHERE r.question_id = q.id), '')
   ORDER BY i.answered_at DESC LIMIT 1)`
+const MARKED = `EXISTS (SELECT 1 FROM question_marks m WHERE m.question_id = q.id)`
+
+/** Filtro su parole chiave: ogni parola deve comparire nel testo (senza distinguere maiuscole). */
+export function keywordTerms(keyword: string): string[] {
+  return keyword
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 10)
+    .map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
+}
+
+export interface QuestionQuery {
+  paniereIds: Id[]
+  kinds: QuestionKind[]
+  source: QuizSource
+  keyword?: string
+}
+
+function sessionExtras(settings: unknown): { timeLimitMinutes: number; scoring: QuizScoring | null } {
+  const v = json<{ timeLimitMinutes?: unknown; scoring?: QuizScoring }>(settings, {})
+  const t = Number(v.timeLimitMinutes)
+  return { timeLimitMinutes: Number.isFinite(t) && t > 0 ? t : 0, scoring: v.scoring && typeof v.scoring === 'object' ? v.scoring : null }
+}
 
 export class SqliteQuizStore implements QuizStore {
   constructor(private readonly db: Db) {}
@@ -27,7 +52,7 @@ export class SqliteQuizStore implements QuizStore {
     return this.db.prepare(sql).all(...p) as Row[]
   }
 
-  eligibleQuestionIds(f: { paniereIds: Id[]; kinds: QuestionKind[]; source: QuizSource }): Id[] {
+  private where(f: QuestionQuery): { sql: string; params: string[] } {
     const where = [HAS_ANSWER, `q.kind IN (${f.kinds.map(() => '?').join(', ')})`]
     const params: string[] = [...f.kinds]
     if (f.paniereIds.length) {
@@ -37,9 +62,64 @@ export class SqliteQuizStore implements QuizStore {
     if (f.source === 'wrong') where.push(`${LAST_OUTCOME} = 'wrong'`)
     if (f.source === 'unseen') where.push(`${LAST_OUTCOME} IS NULL`)
     if (f.source === 'review') where.push(`q.verification_status = 'review'`)
-    return this.all(`SELECT q.id FROM questions q WHERE ${where.join(' AND ')} ORDER BY q.created_at, q.id`, ...params).map((r) =>
-      String(r.id)
-    )
+    if (f.source === 'marked') where.push(MARKED)
+    for (const t of keywordTerms(f.keyword ?? '')) {
+      where.push(`LOWER(q.text) LIKE ? ESCAPE '\\'`)
+      params.push(t)
+    }
+    return { sql: where.join(' AND '), params }
+  }
+
+  eligibleQuestionIds(f: QuestionQuery): Id[] {
+    const w = this.where(f)
+    return this.all(`SELECT q.id FROM questions q WHERE ${w.sql} ORDER BY q.created_at, q.id`, ...w.params).map((r) => String(r.id))
+  }
+
+  /** Per la lettura: ordine del paniere e posizione, con preferita ed esito più recente. */
+  studyRows(f: QuestionQuery, limit: number): Array<{ id: Id; paniereName: string; marked: boolean; lastOutcome: 'correct' | 'wrong' | null }> {
+    const w = this.where(f)
+    return this.all(
+      `SELECT q.id, p.name pname, ${MARKED} marked, ${LAST_OUTCOME} lo FROM questions q JOIN panieri p ON p.id = q.paniere_id
+       WHERE ${w.sql} ORDER BY p.name, q.created_at, q.id LIMIT ?`,
+      ...w.params,
+      limit
+    ).map((r) => ({
+      id: String(r.id),
+      paniereName: String(r.pname),
+      marked: Number(r.marked) === 1,
+      lastOutcome: r.lo ? (String(r.lo) as 'correct' | 'wrong') : null
+    }))
+  }
+
+  setMarked(questionId: Id, marked: boolean, at: string): void {
+    if (marked) this.db.prepare('INSERT OR IGNORE INTO question_marks (question_id, created_at) VALUES (?, ?)').run(questionId, at)
+    else this.db.prepare('DELETE FROM question_marks WHERE question_id = ?').run(questionId)
+  }
+
+  markedAmong(ids: Id[]): Set<Id> {
+    const out = new Set<Id>()
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500)
+      for (const r of this.all(`SELECT question_id FROM question_marks WHERE question_id IN (${chunk.map(() => '?').join(', ')})`, ...chunk)) out.add(String(r.question_id))
+    }
+    return out
+  }
+
+  /** Azzera progressi e/o preferite per i panieri indicati (tutti se vuoto). Restituisce le domande coinvolte. */
+  resetProgress(paniereIds: Id[], what: { progress: boolean; marks: boolean }, at: string): number {
+    const inP = paniereIds.length ? ` WHERE paniere_id IN (${paniereIds.map(() => '?').join(', ')})` : ''
+    const ids = this.all(`SELECT id FROM questions${inP}`, ...paniereIds).map((r) => String(r.id))
+    transaction(this.db, () => {
+      const up = this.db.prepare(
+        'INSERT INTO question_progress_resets (question_id, reset_at) VALUES (?, ?) ON CONFLICT(question_id) DO UPDATE SET reset_at = excluded.reset_at'
+      )
+      const del = this.db.prepare('DELETE FROM question_marks WHERE question_id = ?')
+      for (const id of ids) {
+        if (what.progress) up.run(id, at)
+        if (what.marks) del.run(id)
+      }
+    })
+    return ids.length
   }
 
   insertSession(s: QuizSessionRecord, items: QuizItemRecord[]): void {
@@ -124,7 +204,8 @@ export class SqliteQuizStore implements QuizStore {
       answered: Number(r.answered),
       correct: Number(r.correct),
       wrong: Number(r.wrong),
-      skipped: Number(r.skipped)
+      skipped: Number(r.skipped),
+      ...sessionExtras(r.settings_json)
     }))
   }
 
@@ -150,14 +231,15 @@ export class SqliteQuizStore implements QuizStore {
   progress(): QuizProgress {
     const rows = this.all(
       `WITH e AS (
-         SELECT q.id, q.paniere_id, q.verification_status vs, ${LAST_OUTCOME} lo FROM questions q WHERE ${HAS_ANSWER}
+         SELECT q.id, q.paniere_id, q.verification_status vs, ${LAST_OUTCOME} lo, ${MARKED} mk FROM questions q WHERE ${HAS_ANSWER}
        )
        SELECT p.id pid, p.name pname, s.name sname,
          COUNT(e.id) eligible,
          SUM(CASE WHEN e.lo IS NOT NULL THEN 1 ELSE 0 END) seen,
          SUM(CASE WHEN e.lo = 'correct' THEN 1 ELSE 0 END) lc,
          SUM(CASE WHEN e.lo = 'wrong' THEN 1 ELSE 0 END) lw,
-         SUM(CASE WHEN e.vs = 'review' THEN 1 ELSE 0 END) rv
+         SUM(CASE WHEN e.vs = 'review' THEN 1 ELSE 0 END) rv,
+         SUM(e.mk) mk
        FROM e JOIN panieri p ON p.id = e.paniere_id JOIN subjects s ON s.id = p.subject_id
        GROUP BY p.id ORDER BY s.name, p.name`
     )
@@ -180,6 +262,7 @@ export class SqliteQuizStore implements QuizStore {
       lastCorrect: sum('lastCorrect'),
       lastWrong: sum('lastWrong'),
       reviewFlagged: rows.reduce((a, r) => a + Number(r.rv), 0),
+      marked: rows.reduce((a, r) => a + Number(r.mk), 0),
       sessions: Number(totals.s),
       answeredTotal: Number(totals.a),
       byPaniere

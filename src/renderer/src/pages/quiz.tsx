@@ -11,11 +11,12 @@ import {
   type QuizAnswerInput,
   type QuizItemView,
   type QuizSource,
-  type QuizView
+  type QuizView,
+  quizScore
 } from '../../../core/quiz/types'
 import { STATE_LABEL } from '../../../core/verification/types'
 import { call, errorMessage } from '../api'
-import { ConfirmDialog, EmptyState, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
+import { ConfirmDialog, EmptyState, LoadState, Modal, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { useNav } from '../nav'
 import { Icon, IconBadge } from '../components/icons'
 
@@ -24,16 +25,30 @@ const pct = (n: number, d: number) => (d === 0 ? '—' : n > 0 && n / d < 0.01 ?
 function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => void; preset?: Partial<NewQuizInput> }) {
   const toast = useToast()
   const progress = useLoad(() => call('quizProgress'), [])
-  const [form, setForm] = useState<Required<Pick<NewQuizInput, 'kind' | 'source' | 'count' | 'feedback'>> & { paniereIds: string[]; kinds: Array<'multiple_choice' | 'open'> }>({
+  const [form, setForm] = useState<
+    Required<Pick<NewQuizInput, 'kind' | 'source' | 'count' | 'feedback' | 'keyword' | 'timeLimitMinutes'>> & {
+      paniereIds: string[]
+      kinds: Array<'multiple_choice' | 'open'>
+    }
+  >({
     kind: 'practice',
     source: 'all',
     count: 20,
     feedback: 'immediate',
+    keyword: '',
+    timeLimitMinutes: 0,
     paniereIds: [],
     kinds: ['multiple_choice', 'open'],
     ...(preset as object)
   })
-  const counts = useLoad(() => call('quizSourceCounts', form.paniereIds), [form.paniereIds.join(',')])
+  const [useScoring, setUseScoring] = useState(false)
+  const [scoring, setScoring] = useState({ correct: 1, wrong: 0, blank: 0 })
+  const [kw, setKw] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setKw(form.keyword.trim()), 300)
+    return () => clearTimeout(t)
+  }, [form.keyword])
+  const counts = useLoad(() => call('quizSourceCounts', form.paniereIds, kw), [form.paniereIds.join(','), kw])
   const [busy, setBusy] = useState(false)
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
 
@@ -41,7 +56,7 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
     e.preventDefault()
     setBusy(true)
     try {
-      onCreated(await call('quizCreate', form))
+      onCreated(await call('quizCreate', { ...form, keyword: form.keyword.trim(), scoring: form.kind === 'exam' && useScoring ? scoring : undefined }))
     } catch (err) {
       toast(errorMessage(err), 'error')
     } finally {
@@ -70,7 +85,7 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
             </fieldset>
             <p className="muted small">
               {form.kind === 'exam'
-                ? 'Simulazione d’esame: vedi i risultati solo alla fine (le domande aperte si autovalutano subito).'
+                ? 'Simulazione d’esame: vedi i risultati solo alla fine (le domande aperte si autovalutano subito). Puoi impostare tempo e punteggio.'
                 : 'Esercitazione: puoi scegliere se vedere la correzione subito o alla fine.'}
             </p>
 
@@ -90,6 +105,21 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
                 <label htmlFor="quiz-count">Numero di domande</label>
                 <input id="quiz-count" type="number" min={1} max={200} value={form.count} onChange={(e) => set({ count: Math.max(1, Math.min(200, Number(e.target.value) || 1)) })} />
               </div>
+              <div className="field">
+                <label htmlFor="quiz-time">Tempo (minuti)</label>
+                <input
+                  id="quiz-time"
+                  type="number"
+                  min={0}
+                  max={600}
+                  value={form.timeLimitMinutes}
+                  onChange={(e) => set({ timeLimitMinutes: Math.max(0, Math.min(600, Math.round(Number(e.target.value) || 0))) })}
+                  aria-describedby="quiz-time-hint"
+                />
+                <span id="quiz-time-hint" className="muted small">
+                  0 = nessun limite
+                </span>
+              </div>
               {form.kind !== 'exam' && (
                 <div className="field">
                   <label htmlFor="quiz-feedback">Correzione</label>
@@ -100,6 +130,52 @@ function NewSessionForm({ onCreated, preset }: { onCreated: (v: QuizView) => voi
                 </div>
               )}
             </div>
+
+            <div className="field">
+              <label htmlFor="quiz-keyword">Parole chiave (facoltative)</label>
+              <input
+                id="quiz-keyword"
+                type="search"
+                placeholder="Solo le domande che contengono queste parole"
+                value={form.keyword}
+                maxLength={200}
+                onChange={(e) => set({ keyword: e.target.value })}
+              />
+            </div>
+
+            {form.kind === 'exam' && (
+              <fieldset className="scoring">
+                <legend>
+                  <label className="check">
+                    <input type="checkbox" checked={useScoring} onChange={(e) => setUseScoring(e.target.checked)} /> Calcola un punteggio
+                  </label>
+                </legend>
+                {useScoring && (
+                  <div className="scoring-row">
+                    {(
+                      [
+                        ['correct', 'Risposta giusta'],
+                        ['wrong', 'Risposta sbagliata'],
+                        ['blank', 'Non data']
+                      ] as const
+                    ).map(([k, label]) => (
+                      <div key={k} className="field">
+                        <label htmlFor={`score-${k}`}>{label}</label>
+                        <input
+                          id={`score-${k}`}
+                          type="number"
+                          step={0.05}
+                          min={-100}
+                          max={100}
+                          value={scoring[k]}
+                          onChange={(e) => setScoring((x) => ({ ...x, [k]: Number(e.target.value) || 0 }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+            )}
 
             <fieldset className="kind-switch">
               <legend>Tipi di domanda</legend>
@@ -154,6 +230,7 @@ export function QuizHomePage() {
   const progress = useLoad(() => call('quizProgress'), [])
   const sessions = useLoad(() => call('quizList', 30), [])
   const counts = useLoad(() => call('quizSourceCounts', []), [])
+  const [resetFor, setResetFor] = useState<{ paniereIds: string[]; label: string } | null>(null)
   const open = (v: QuizView) => nav({ page: 'quiz-session', id: v.session.id })
   const quick = async (source: QuizSource) => {
     try {
@@ -209,11 +286,20 @@ export function QuizHomePage() {
               <button className="btn" disabled={c.wrong === 0} onClick={() => void quick('wrong')}><Icon name="repeat" />
                 Ripassa le sbagliate ({c.wrong})
               </button>
+              <button className="btn" disabled={c.marked === 0} onClick={() => void quick('marked')}><Icon name="bookmarked" />
+                Preferite ({c.marked})
+              </button>
               <button className="btn" disabled={c.review === 0} onClick={() => void quick('review')}><Icon name="repeat" />
                 Ripassa quelle da rivedere ({c.review})
               </button>
               <button className="btn" disabled={c.unseen === 0} onClick={() => void quick('unseen')}><Icon name="target" />
                 Mai affrontate ({c.unseen})
+              </button>
+              <button className="btn" onClick={() => nav({ page: 'study' })}><Icon name="bookCheck" />
+                Leggi domande e risposte
+              </button>
+              <button className="btn btn-ghost" onClick={() => setResetFor({ paniereIds: [], label: 'tutti i panieri' })}><Icon name="reset" />
+                Azzera progressi
               </button>
             </div>
           )
@@ -275,6 +361,7 @@ export function QuizHomePage() {
                     <th scope="col">Affrontate</th>
                     <th scope="col">Giuste l’ultima volta</th>
                     <th scope="col">Sbagliate l’ultima volta</th>
+                    <th scope="col"><span className="sr-only">Azioni</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -291,6 +378,21 @@ export function QuizHomePage() {
                         {b.lastCorrect} ({pct(b.lastCorrect, b.seen)})
                       </td>
                       <td>{b.lastWrong}</td>
+                      <td className="row-actions">
+                        <button className="btn btn-small" onClick={() => nav({ page: 'study', paniereId: b.paniereId })} title="Leggi domande e risposte">
+                          <Icon name="bookCheck" size={15} />
+                          Leggi
+                        </button>
+                        <button
+                          className="btn btn-small btn-ghost"
+                          disabled={b.seen === 0}
+                          onClick={() => setResetFor({ paniereIds: [b.paniereId], label: `${b.subjectName} › ${b.paniereName}` })}
+                          title="Azzera i progressi di questo paniere"
+                        >
+                          <Icon name="reset" size={15} />
+                          Azzera
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -303,7 +405,66 @@ export function QuizHomePage() {
           )
         }
       </LoadState>
+      {resetFor && (
+        <ResetDialog
+          target={resetFor}
+          onClose={() => setResetFor(null)}
+          onDone={() => {
+            setResetFor(null)
+            progress.reload()
+            counts.reload()
+          }}
+        />
+      )}
     </>
+  )
+}
+
+function ResetDialog({ target, onClose, onDone }: { target: { paniereIds: string[]; label: string }; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const [progress, setProgress] = useState(true)
+  const [marks, setMarks] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      const n = await call('quizResetProgress', { paniereIds: target.paniereIds, progress, marks })
+      toast(`Azzerato: ${plural(n, 'domanda', 'domande')}.`, 'success')
+      onDone()
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Azzera i progressi" open onClose={onClose}>
+      <p>
+        Per <strong>{target.label}</strong>:
+      </p>
+      <div className="reset-options">
+        <label className="check">
+          <input type="checkbox" checked={progress} onChange={(e) => setProgress(e.target.checked)} /> Affrontate, giuste e sbagliate (“da
+          ripassare”): le domande tornano “mai affrontate”
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> Preferite
+        </label>
+      </div>
+      <p className="muted small">
+        Lo storico delle sessioni resta consultabile. Per cancellarlo usa Impostazioni › Dati. Le segnalazioni “da rivedere” vengono dalla
+        verifica delle risposte e non si azzerano da qui.
+      </p>
+      <div className="actions">
+        <button className="btn btn-danger" disabled={busy || (!progress && !marks)} onClick={() => void run()}>
+          <Icon name="reset" />
+          {busy ? 'Azzeramento…' : 'Azzera'}
+        </button>
+        <button className="btn" onClick={onClose}>
+          Annulla
+        </button>
+      </div>
+    </Modal>
   )
 }
 
@@ -356,6 +517,58 @@ function ItemFeedback({ item }: { item: QuizItemView }) {
         </button>
       )}
     </div>
+  )
+}
+
+function MarkButton({ questionId, initial }: { questionId: string; initial: boolean }) {
+  const toast = useToast()
+  const [marked, setMarked] = useState(initial)
+  useEffect(() => setMarked(initial), [questionId, initial])
+  const toggle = async () => {
+    const next = !marked
+    setMarked(next)
+    try {
+      await call('questionSetMarked', questionId, next)
+    } catch (e) {
+      setMarked(!next)
+      toast(errorMessage(e), 'error')
+    }
+  }
+  return (
+    <button
+      className={`btn btn-small${marked ? ' btn-on' : ''}`}
+      aria-pressed={marked}
+      title={marked ? 'Togli dalle preferite' : 'Aggiungi alle preferite per ripassarla'}
+      onClick={() => void toggle()}
+    >
+      <Icon name={marked ? 'bookmarked' : 'bookmark'} size={15} />
+      {marked ? 'Preferita' : 'Segna'}
+    </button>
+  )
+}
+
+/** Conto alla rovescia della simulazione; allo scadere chiude la sessione. */
+function Countdown({ createdAt, minutes, onExpire }: { createdAt: string; minutes: number; onExpire: () => void }) {
+  const end = Date.parse(createdAt) + minutes * 60_000
+  const [left, setLeft] = useState(() => end - Date.now())
+  const fired = useRef(false)
+  useEffect(() => {
+    const t = setInterval(() => setLeft(end - Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [end])
+  useEffect(() => {
+    if (left <= 0 && !fired.current) {
+      fired.current = true
+      onExpire()
+    }
+  }, [left <= 0])
+  const sec = Math.max(0, Math.round(left / 1000))
+  const text = `${Math.floor(sec / 3600) > 0 ? `${Math.floor(sec / 3600)}:` : ''}${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
+  return (
+    <span className={`quiz-timer${sec <= 60 ? ' quiz-timer-low' : ''}`} role="timer" aria-label={`Tempo rimasto ${text}`}>
+      <Icon name="timer" size={16} />
+      {text}
+    </span>
   )
 }
 
@@ -412,9 +625,12 @@ function QuestionCard({ view, item, onView }: { view: QuizView; item: QuizItemVi
 
   return (
     <article className="panel quiz-card" aria-labelledby={`q-${item.id}`}>
-      <p className="muted small">
-        Domanda {item.position + 1} di {view.items.length} · {item.kind === 'multiple_choice' ? 'scelta multipla' : 'risposta aperta'}
-      </p>
+      <div className="study-head">
+        <p className="muted small">
+          Domanda {item.position + 1} di {view.items.length} · {item.kind === 'multiple_choice' ? 'scelta multipla' : 'risposta aperta'}
+        </p>
+        {item.questionId && <MarkButton questionId={item.questionId} initial={item.marked} />}
+      </div>
       <h2 id={`q-${item.id}`} className="quiz-question prewrap">
         {item.text}
       </h2>
@@ -510,6 +726,15 @@ function Results({ view }: { view: QuizView }) {
         <p className="muted">
           {s.wrong} sbagliate · {s.skipped} saltate · {pct(s.correct, graded)} delle risposte date
         </p>
+        {s.scoring && (
+          <p className="quiz-points">
+            Punteggio: <strong>{quizScore(s)?.toLocaleString('it-IT')}</strong>{' '}
+            <span className="muted small">
+              su {(s.total * s.scoring.correct).toLocaleString('it-IT')} (giusta {s.scoring.correct}, sbagliata {s.scoring.wrong}, non data{' '}
+              {s.scoring.blank})
+            </span>
+          </p>
+        )}
         <div className="actions">
           {s.wrong > 0 && (
             <button
@@ -584,9 +809,21 @@ export function QuizSessionPage({ id }: { id: string }) {
         actions={
           v &&
           !v.session.finishedAt && (
-            <button className="btn" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}><Icon name="flag" />
-              Termina
-            </button>
+            <>
+              {v.session.timeLimitMinutes > 0 && (
+                <Countdown
+                  createdAt={v.session.createdAt}
+                  minutes={v.session.timeLimitMinutes}
+                  onExpire={() => {
+                    toast('Tempo scaduto: la simulazione è conclusa.')
+                    void finish()
+                  }}
+                />
+              )}
+              <button className="btn" onClick={() => (remaining > 0 ? setConfirmFinish(true) : void finish())}><Icon name="flag" />
+                Termina
+              </button>
+            </>
           )
         }
       />

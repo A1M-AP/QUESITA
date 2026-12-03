@@ -1,6 +1,6 @@
 import { call } from '../api'
 import { Icon, IconBadge, type IconName, type Tone } from '../components/icons'
-import { EmptyState, LoadState, PageHeader, Section, formatDate, formatDateTime, plural, useLoad } from '../components/ui'
+import { EmptyState, LoadState, PageHeader, Section, formatDate, plural, useLoad } from '../components/ui'
 import { useNav } from '../nav'
 
 function greeting(d = new Date()): string {
@@ -20,6 +20,92 @@ function whenText(days: number): string {
   if (days === 0) return 'oggi'
   if (days === 1) return 'domani'
   return `tra ${days} giorni`
+}
+
+function SubjectsOverview() {
+  const nav = useNav()
+  const subjects = useLoad(() => call('dashboardSubjects'), [])
+  return (
+    <Section title="Le tue materie" icon="book">
+      <LoadState state={subjects}>
+        {(list) =>
+          list.length === 0 ? (
+            <p className="muted">Nessuna materia ancora. Aggiungine una dalla pagina di un corso.</p>
+          ) : (
+            <ul className="subject-grid">
+              {list.map((s) => {
+                const days = s.nextExam ? daysUntil(s.nextExam.date) : null
+                return (
+                  <li key={s.id} className="card subject-card">
+                    <button className="subject-card-head" onClick={() => nav({ page: 'subject', id: s.id })}>
+                      <IconBadge name="book" tone="teal" />
+                      <span>
+                        <span className="card-title">{s.name}</span>
+                        <span className="cell-sub">{s.courseName}</span>
+                      </span>
+                      {s.nextExam && days !== null && (
+                        <span className={`tag ${days <= 7 ? 'tag-warn' : 'tag-neutral'}`} title={`${s.nextExam.name} · ${formatDate(s.nextExam.date)}`}>
+                          <Icon name="calendar" size={13} />
+                          Esame {whenText(days)}
+                        </span>
+                      )}
+                    </button>
+                    <div className="subject-cols">
+                      <div>
+                        <p className="subject-col-title">
+                          <Icon name="layers" size={14} /> Panieri
+                        </p>
+                        {s.panieri.length === 0 ? (
+                          <p className="muted small">Nessun paniere.</p>
+                        ) : (
+                          <ul className="subject-links">
+                            {s.panieri.map((p) => (
+                              <li key={p.id}>
+                                <button className="link" onClick={() => nav({ page: 'paniere', id: p.id })}>
+                                  {p.name}
+                                </button>
+                                <span className="muted small">{plural(p.questionCount, 'domanda', 'domande')}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                      <div>
+                        <p className="subject-col-title">
+                          <Icon name="lesson" size={14} /> Lezioni
+                        </p>
+                        {s.lessons.length === 0 ? (
+                          <p className="muted small">Nessuna lezione.</p>
+                        ) : (
+                          <ul className="subject-links">
+                            {s.lessons.slice(0, 6).map((l) => (
+                              <li key={l.id}>
+                                <button className="link" onClick={() => nav({ page: 'subject', id: s.id })}>
+                                  {l.title}
+                                </button>
+                                <span className="muted small">{plural(l.fileCount, 'file', 'file')}</span>
+                              </li>
+                            ))}
+                            {s.lessons.length > 6 && (
+                              <li>
+                                <button className="link small" onClick={() => nav({ page: 'subject', id: s.id })}>
+                                  Altre {s.lessons.length - 6} lezioni <Icon name="next" size={13} />
+                                </button>
+                              </li>
+                            )}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )
+        }
+      </LoadState>
+    </Section>
+  )
 }
 
 export function DashboardPage() {
@@ -139,39 +225,7 @@ export function DashboardPage() {
                 }}
               </LoadState>
 
-              <Section title="Panieri recenti" icon="layers">
-                {s.recentPanieri.length === 0 ? (
-                  <p className="muted">Nessun paniere ancora. Aprine uno da una materia.</p>
-                ) : (
-                  <ul className="card-list">
-                    {s.recentPanieri.map((p) => (
-                      <li key={p.id}>
-                        <button className="card card-button" onClick={() => nav({ page: 'paniere', id: p.id })}>
-                          <span className="card-head">
-                            <IconBadge name="layers" tone="violet" />
-                            <span>
-                              <span className="card-title">{p.name}</span>
-                              <span className="cell-sub">
-                                {p.courseName} › {p.subjectName}
-                              </span>
-                            </span>
-                          </span>
-                          <span className="card-meta">
-                            <span>
-                              <Icon name="question" size={14} />
-                              {plural(p.questionCount, 'domanda', 'domande')}
-                            </span>
-                            <span>
-                              <Icon name="clock" size={14} />
-                              {formatDateTime(p.updatedAt)}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Section>
+              <SubjectsOverview />
 
               <Section title="Prossimi esami" icon="calendar">
                 {s.upcomingExams.length === 0 ? (

@@ -11,6 +11,7 @@ import { SettingsPage } from './pages/settings'
 import { ImportPage, ImportReviewPage } from './pages/import'
 import { VerificationPage } from './pages/verification'
 import { QuizHomePage, QuizSessionPage } from './pages/quiz'
+import { StudyPage } from './pages/study'
 import { CoursePage, CoursesPage, PanierePage, SubjectPage } from './pages/structure'
 
 interface NavItem {
@@ -26,7 +27,8 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: 'Studio',
     items: [
       { label: 'Dashboard', icon: 'dashboard', route: { page: 'dashboard' }, match: ['dashboard'] },
-      { label: 'Quiz e ripasso', icon: 'quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] }
+      { label: 'Quiz e ripasso', icon: 'quiz', route: { page: 'quiz' }, match: ['quiz', 'quiz-session'] },
+      { label: 'Lettura', icon: 'bookCheck', route: { page: 'study' }, match: ['study'] }
     ]
   },
   {
@@ -159,6 +161,8 @@ function Page({ route }: { route: Route }) {
       return <VerificationPage />
     case 'quiz':
       return <QuizHomePage />
+    case 'study':
+      return <StudyPage key={`${route.paniereId ?? ''}-${route.source ?? ''}`} paniereId={route.paniereId} source={route.source} />
     case 'quiz-session':
       return <QuizSessionPage key={route.id} id={route.id} />
     case 'guide':

@@ -15,14 +15,23 @@ export const QUIZ_KIND_LABEL: Record<QuizKind, string> = {
 }
 
 /** Da quali domande pescare. */
-export const QUIZ_SOURCES = ['all', 'wrong', 'review', 'unseen'] as const
+export const QUIZ_SOURCES = ['all', 'wrong', 'unseen', 'marked', 'review'] as const
 export type QuizSource = (typeof QUIZ_SOURCES)[number]
 export const QUIZ_SOURCE_LABEL: Record<QuizSource, string> = {
   all: 'Tutte le domande con risposta',
   wrong: 'Sbagliate l’ultima volta',
   review: 'Segnalate “da rivedere” dalla verifica',
-  unseen: 'Mai affrontate'
+  unseen: 'Mai affrontate',
+  marked: 'Preferite'
 }
+
+/** Punteggio della simulazione: punti per risposta giusta, sbagliata e non data (anche negativi). */
+export const quizScoring = z.object({
+  correct: z.number().min(-100).max(100).default(1),
+  wrong: z.number().min(-100).max(100).default(0),
+  blank: z.number().min(-100).max(100).default(0)
+})
+export type QuizScoring = z.infer<typeof quizScoring>
 
 export const QUIZ_OUTCOMES = ['correct', 'wrong', 'skipped'] as const
 export type QuizOutcome = (typeof QUIZ_OUTCOMES)[number]
@@ -34,7 +43,12 @@ export const newQuizInput = z.object({
   kinds: z.array(z.enum(['multiple_choice', 'open'])).min(1, 'Scegli almeno un tipo di domanda').default(['multiple_choice', 'open']),
   source: z.enum(QUIZ_SOURCES).default('all'),
   count: z.number().int().min(1, 'Almeno 1 domanda').max(200, 'Al massimo 200 domande').default(20),
-  feedback: z.enum(['immediate', 'end']).default('immediate')
+  feedback: z.enum(['immediate', 'end']).default('immediate'),
+  /** Parole da cercare nel testo della domanda (tutte devono comparire). */
+  keyword: z.string().trim().max(200).default(''),
+  /** 0 = senza limite di tempo. */
+  timeLimitMinutes: z.number().int().min(0).max(600).default(0),
+  scoring: quizScoring.optional()
 })
 export type NewQuizInput = z.input<typeof newQuizInput>
 
@@ -58,6 +72,38 @@ export interface QuizSession {
   correct: number
   wrong: number
   skipped: number
+  /** Limite di tempo in minuti (0 = nessuno) e criteri di punteggio, se impostati. */
+  timeLimitMinutes: number
+  scoring: QuizScoring | null
+}
+
+/** Punteggio di una sessione con i criteri scelti, arrotondato a due decimali. */
+export function quizScore(s: Pick<QuizSession, 'correct' | 'wrong' | 'skipped' | 'scoring'>): number | null {
+  if (!s.scoring) return null
+  return Math.round((s.correct * s.scoring.correct + s.wrong * s.scoring.wrong + s.skipped * s.scoring.blank) * 100) / 100
+}
+
+/** Filtri comuni a quiz, lettura e azzeramento. */
+export const questionFilter = z.object({
+  paniereIds: z.array(z.string().min(1)).max(500).default([]),
+  kinds: z.array(z.enum(['multiple_choice', 'open'])).min(1).default(['multiple_choice', 'open']),
+  source: z.enum(QUIZ_SOURCES).default('all'),
+  keyword: z.string().trim().max(200).default('')
+})
+export type QuestionFilter = z.input<typeof questionFilter>
+
+/** Domanda in modalità lettura: testo con la risposta esatta indicata dalla fonte. */
+export interface StudyItem {
+  questionId: Id
+  paniereId: Id
+  paniereName: string
+  kind: QuestionKind
+  text: string
+  options: Array<{ letter: string; text: string; correct: boolean }>
+  referenceAnswer: string
+  marked: boolean
+  lastOutcome: 'correct' | 'wrong' | null
+  verificationState: VerificationState
 }
 
 export interface QuizItemView {
@@ -76,6 +122,8 @@ export interface QuizItemView {
   referenceAnswer: string | null
   /** Stato di verifica attuale della domanda: avvisa se la risposta di riferimento è in dubbio. */
   verificationState: VerificationState | null
+  /** La domanda è tra le preferite. */
+  marked: boolean
 }
 
 export interface QuizView {
@@ -91,6 +139,7 @@ export interface QuizProgress {
   lastCorrect: number
   lastWrong: number
   reviewFlagged: number
+  marked: number
   sessions: number
   answeredTotal: number
   byPaniere: Array<{

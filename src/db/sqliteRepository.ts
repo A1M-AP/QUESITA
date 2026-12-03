@@ -147,6 +147,7 @@ export class SqliteRepository implements QuesitaRepository {
 
   courseDeleteImpact(id: Id): DeleteImpact {
     return {
+      lessons: this.count('SELECT COUNT(*) n FROM lessons l JOIN subjects s ON s.id = l.subject_id WHERE s.course_id = ?', id),
       subjects: this.count('SELECT COUNT(*) n FROM subjects WHERE course_id = ?', id),
       exams: this.count(
         'SELECT COUNT(*) n FROM exams e JOIN subjects s ON s.id = e.subject_id WHERE s.course_id = ?',
@@ -210,6 +211,7 @@ export class SqliteRepository implements QuesitaRepository {
 
   subjectDeleteImpact(id: Id): DeleteImpact {
     return {
+      lessons: this.count('SELECT COUNT(*) n FROM lessons WHERE subject_id = ?', id),
       subjects: 0,
       exams: this.count('SELECT COUNT(*) n FROM exams WHERE subject_id = ?', id),
       panieri: this.count('SELECT COUNT(*) n FROM panieri WHERE subject_id = ?', id),
@@ -317,6 +319,7 @@ export class SqliteRepository implements QuesitaRepository {
 
   paniereDeleteImpact(id: Id): DeleteImpact {
     return {
+      lessons: 0,
       subjects: 0,
       exams: 0,
       panieri: 0,

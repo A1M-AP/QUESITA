@@ -19,6 +19,7 @@ import {
   type VerificationState
 } from '../../../core/verification/types'
 import { call, errorMessage, fieldErrors } from '../api'
+import { SourceSearchPanel } from './search'
 import { ConfirmDialog, EmptyState, Field, LoadState, Modal, PageHeader, formatDateTime, plural, useLoad, useToast } from '../components/ui'
 import { QuestionTable } from './questions'
 import { estimateText } from './ai'
@@ -374,6 +375,15 @@ function ManualReviewModal({
           ><Icon name="plus" />
             Aggiungi fonte
           </button>
+          <SourceSearchPanel
+            questionId={question.id}
+            onAdd={(r) =>
+              setSources((l) => [
+                ...l,
+                { key: Date.now() + Math.random(), kind: 'web', title: r.title.slice(0, 300), reference: r.url, excerpt: r.snippet.slice(0, 2000) }
+              ])
+            }
+          />
         </fieldset>
 
         {error && (

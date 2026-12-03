@@ -3,7 +3,7 @@
  * Le chiavi si inseriscono qui ma non tornano mai all'interfaccia: si vedono solo gli ultimi caratteri.
  */
 import { useState, type FormEvent } from 'react'
-import { AI_MODE_LABEL, AI_MODES, PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from '../../../core/settings'
+import { AI_MODE_LABEL, AI_MODES, FREE_AI_PRESETS, PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from '../../../core/settings'
 import type { AiOptions, AiStatus, ProviderForm } from '../../../shared/api'
 import { call, errorMessage, fieldErrors } from '../api'
 import { ConfirmDialog, Field, LoadState, Modal, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
@@ -597,6 +597,38 @@ export function AiSettingsSection() {
                   </ul>
                 </>
               )}
+
+              <h3 className="subsection-title">
+                <Icon name="globe" /> Servizi AI cloud con piano gratuito
+              </h3>
+              <p className="muted small">
+                Modelli pronti da aggiungere: crei una chiave gratuita sul sito del servizio, la incolli qui e dai il consenso. Limiti,
+                modelli e condizioni li decide il fornitore e possono cambiare: se la prova non riesce, controlla il nome del modello.
+              </p>
+              <ul className="free-presets">
+                {FREE_AI_PRESETS.map((f) => {
+                  const added = s.providers.some((p) => p.baseUrl === f.baseUrl)
+                  return (
+                    <li key={f.baseUrl} className="panel">
+                      <strong>{f.name}</strong>
+                      <p className="muted small">{f.note}</p>
+                      <div className="actions">
+                        <button
+                          className="btn btn-small"
+                          disabled={added}
+                          onClick={() => setAdding({ prefill: { name: f.name, kind: 'openai-compatible', baseUrl: f.baseUrl, model: f.model } })}
+                        >
+                          <Icon name={added ? 'check' : 'plus'} size={15} />
+                          {added ? 'Già aggiunto' : 'Aggiungi'}
+                        </button>
+                        <a className="link small" href={f.keyPage} target="_blank" rel="noreferrer">
+                          Crea la chiave <Icon name="next" size={13} />
+                        </a>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
 
               <h3 className="subsection-title">Utilizzo degli ultimi 30 giorni</h3>
               {s.usage.length === 0 ? (

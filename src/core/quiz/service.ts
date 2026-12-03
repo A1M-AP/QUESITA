@@ -8,6 +8,7 @@ import type { QuesitaRepository } from '../repository'
 import type { VerificationState } from '../verification/types'
 import {
   newQuizInput,
+  questionFilter,
   QUIZ_KIND_LABEL,
   QUIZ_SOURCE_LABEL,
   quizAnswerInput,
@@ -17,8 +18,10 @@ import {
   type QuizProgress,
   type QuizSession,
   type QuizSource,
-  type QuizView
+  type QuizView,
+  type StudyItem
 } from './types'
+import { z } from 'zod'
 
 export interface QuizItemRecord {
   id: Id
@@ -51,7 +54,14 @@ export interface QuizSessionRecord {
 /** Persistenza del quiz (adattatore SQLite in src/db/quizStore.ts). */
 export interface QuizStore {
   /** Domande con risposta indicata che rispettano i filtri, in ordine stabile. */
-  eligibleQuestionIds(f: { paniereIds: Id[]; kinds: QuestionKind[]; source: QuizSource }): Id[]
+  eligibleQuestionIds(f: { paniereIds: Id[]; kinds: QuestionKind[]; source: QuizSource; keyword?: string }): Id[]
+  studyRows(
+    f: { paniereIds: Id[]; kinds: QuestionKind[]; source: QuizSource; keyword?: string },
+    limit: number
+  ): Array<{ id: Id; paniereName: string; marked: boolean; lastOutcome: 'correct' | 'wrong' | null }>
+  setMarked(questionId: Id, marked: boolean, at: string): void
+  markedAmong(ids: Id[]): Set<Id>
+  resetProgress(paniereIds: Id[], what: { progress: boolean; marks: boolean }, at: string): number
   insertSession(s: QuizSessionRecord, items: QuizItemRecord[]): void
   getSession(id: Id): QuizSessionRecord | null
   listItems(sessionId: Id): QuizItemRecord[]
@@ -79,6 +89,15 @@ function shuffle<T>(list: T[], random: () => number): T[] {
   return a
 }
 
+/** Massimo di domande mostrate insieme in lettura. */
+export const STUDY_LIMIT = 3000
+
+const resetInput = z.object({
+  paniereIds: z.array(z.string().min(1)).max(500).default([]),
+  progress: z.boolean().default(true),
+  marks: z.boolean().default(false)
+})
+
 const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
 
 export function createQuizService(store: QuizStore, repo: QuesitaRepository, opts: QuizOptions = {}) {
@@ -89,7 +108,9 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
     const s = typeof sessionId === 'string' ? store.getSession(sessionId) : null
     if (!s) throw notFound('Sessione')
     const items = store.listItems(s.id)
-    const states = store.questionStates(items.map((i) => i.questionId).filter((x): x is Id => !!x))
+    const qids = items.map((i) => i.questionId).filter((x): x is Id => !!x)
+    const states = store.questionStates(qids)
+    const marks = store.markedAmong(qids)
     const finished = s.finishedAt !== null
     const views: QuizItemView[] = items.map((i) => {
       const answered = i.outcome !== null
@@ -108,7 +129,8 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
         openAnswer: i.openAnswer ?? '',
         expected: reveal ? i.expected : null,
         referenceAnswer: reveal || i.kind === 'open' ? i.referenceAnswer : null,
-        verificationState: i.questionId ? (states.get(i.questionId) ?? null) : null
+        verificationState: i.questionId ? (states.get(i.questionId) ?? null) : null,
+        marked: i.questionId ? marks.has(i.questionId) : false
       }
     })
     const summary = store.listSessions(1000).find((x) => x.id === s.id)!
@@ -120,12 +142,12 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
     createSession(input: unknown): QuizView {
       const q = newQuizInput.parse(input)
       for (const id of q.paniereIds) if (!repo.getPaniere(id)) throw notFound('Paniere')
-      const ids = store.eligibleQuestionIds({ paniereIds: q.paniereIds, kinds: q.kinds, source: q.source })
+      const ids = store.eligibleQuestionIds({ paniereIds: q.paniereIds, kinds: q.kinds, source: q.source, keyword: q.keyword })
       if (ids.length === 0) {
         throw new UserFacingError(
-          q.source === 'all'
+          q.source === 'all' && !q.keyword
             ? 'Nessuna domanda utilizzabile: servono domande con la risposta indicata.'
-            : `Nessuna domanda per “${QUIZ_SOURCE_LABEL[q.source]}” con questi filtri.`,
+            : `Nessuna domanda per “${QUIZ_SOURCE_LABEL[q.source]}”${q.keyword ? ` con “${q.keyword}”` : ''} con questi filtri.`,
           'validation'
         )
       }
@@ -160,7 +182,7 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
           id: sessionId,
           kind: q.kind,
           feedback: q.kind === 'exam' ? 'end' : q.feedback,
-          title: `${QUIZ_KIND_LABEL[q.kind]} · ${QUIZ_SOURCE_LABEL[q.source]}`,
+          title: `${QUIZ_KIND_LABEL[q.kind]} · ${QUIZ_SOURCE_LABEL[q.source]}${q.keyword ? ` · “${q.keyword}”` : ''}`,
           settings: q,
           total: items.length,
           createdAt: now(),
@@ -179,6 +201,11 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
       const item = typeof itemId === 'string' ? store.listItems(v.session.id).find((i) => i.id === itemId) : undefined
       if (!item) throw notFound('Domanda del quiz')
       if (item.outcome !== null) throw new UserFacingError('Hai già risposto a questa domanda.', 'conflict')
+      if (v.session.timeLimitMinutes > 0) {
+        // Margine di 30 secondi per il ritardo tra interfaccia e salvataggio.
+        const deadline = Date.parse(v.session.createdAt) + v.session.timeLimitMinutes * 60_000 + 30_000
+        if (Date.parse(now()) > deadline) throw new UserFacingError('Il tempo è scaduto: concludi la simulazione per vedere i risultati.', 'conflict')
+      }
       const a = quizAnswerInput.parse(input)
       const at = now()
       if (a.type === 'skip') {
@@ -220,15 +247,51 @@ export function createQuizService(store: QuizStore, repo: QuesitaRepository, opt
     progress: () => store.progress(),
 
     /** Conteggi per avviare velocemente un ripasso, con gli stessi filtri del quiz. */
-    sourceCounts(paniereIds: unknown = []): Record<QuizSource, number> {
+    sourceCounts(paniereIds: unknown = [], keyword: unknown = ''): Record<QuizSource, number> {
       const ids = Array.isArray(paniereIds) ? paniereIds.filter((x): x is string => typeof x === 'string') : []
+      const kw = typeof keyword === 'string' ? keyword.slice(0, 200) : ''
       const kinds: QuestionKind[] = ['multiple_choice', 'open']
-      return {
-        all: store.eligibleQuestionIds({ paniereIds: ids, kinds, source: 'all' }).length,
-        wrong: store.eligibleQuestionIds({ paniereIds: ids, kinds, source: 'wrong' }).length,
-        review: store.eligibleQuestionIds({ paniereIds: ids, kinds, source: 'review' }).length,
-        unseen: store.eligibleQuestionIds({ paniereIds: ids, kinds, source: 'unseen' }).length
+      const n = (source: QuizSource) => store.eligibleQuestionIds({ paniereIds: ids, kinds, source, keyword: kw }).length
+      return { all: n('all'), wrong: n('wrong'), unseen: n('unseen'), marked: n('marked'), review: n('review') }
+    },
+
+    /** Modalità lettura: domande con la risposta esatta della fonte, senza creare una sessione. */
+    study(input: unknown): { items: StudyItem[]; total: number; truncated: boolean } {
+      const f = questionFilter.parse(input)
+      const rows = store.studyRows(f, STUDY_LIMIT + 1)
+      const states = store.questionStates(rows.slice(0, STUDY_LIMIT).map((r) => r.id))
+      const items: StudyItem[] = []
+      for (const r of rows.slice(0, STUDY_LIMIT)) {
+        const q = repo.getQuestion(r.id)
+        if (!q) continue
+        items.push({
+          questionId: q.id,
+          paniereId: q.paniereId,
+          paniereName: r.paniereName,
+          kind: q.kind,
+          text: q.text,
+          options: q.options.map((o, i) => ({ letter: optionLetter(i), text: o.text, correct: o.isOriginalCorrect })),
+          referenceAnswer: q.kind === 'open' ? q.originalAnswerText : '',
+          marked: r.marked,
+          lastOutcome: r.lastOutcome,
+          verificationState: states.get(q.id) ?? 'none'
+        })
       }
+      return { items, total: items.length, truncated: rows.length > STUDY_LIMIT }
+    },
+
+    /** Aggiunge o toglie una domanda dalle preferite. */
+    setMarked(questionId: unknown, marked: unknown): void {
+      if (typeof questionId !== 'string' || !repo.getQuestion(questionId)) throw notFound('Domanda')
+      store.setMarked(questionId, marked === true, now())
+    },
+
+    /** Azzera "affrontate" e "sbagliate" (e se richiesto le preferite); lo storico delle sessioni resta. */
+    resetProgress(input: unknown): number {
+      const r = resetInput.parse(input)
+      if (!r.progress && !r.marks) throw new UserFacingError('Scegli cosa azzerare.', 'validation')
+      for (const id of r.paniereIds) if (!repo.getPaniere(id)) throw notFound('Paniere')
+      return store.resetProgress(r.paniereIds, { progress: r.progress, marks: r.marks }, now())
     }
   }
 }
