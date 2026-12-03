@@ -2714,3 +2714,14 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 4px color-mix(in s
 .stats-v2 { margin-bottom: 18px; }
 .calendar-side, .calendar-side .panel, .upcoming-mini li, .upcoming-mini-btn, .bento-card .upcoming-mini { min-width: 0; }
 .upcoming-mini-btn .min0 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Menu compatto in verticale: tutto visibile senza scorrere sulle finestre basse */
+@media (max-height: 900px) {
+  .nav-item { min-height: 34px; padding-top: 6px; padding-bottom: 6px; }
+  .nav-group { margin-top: 10px; gap: 1px; }
+  .nav-group-label { padding-bottom: 4px; }
+  .layout-collapsed .nav-item { padding: 6px 0; }
+  .sidebar-bottom { gap: 6px; padding-top: 8px; }
+}
+@media (max-height: 760px) {
+  .sidebar-bottom .sidebar-footer { display: none; }
+}
