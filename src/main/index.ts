@@ -21,7 +21,7 @@ import { readImportFile, readSolutionsFile } from './importFiles'
 import { answersForExisting } from '../core/import/solutions'
 import { questionsWithRuleAnswer } from '../core/import/ruleAnswers'
 import type { ImportCandidate } from '../core/import/types'
-import { applyAiRepair, MAX_AI_REPAIRS, needsAiRepair, repairUserMessage, REPAIR_SYSTEM } from '../core/import/aiRepair'
+import { applyAiRepair, MAX_AI_REPAIRS, needsAiRepair, repairUserMessage, REPAIR_SYSTEM, retryUserMessage } from '../core/import/aiRepair'
 import { AGENDA_KIND_LABEL } from '../core/model'
 import { copyFile, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -561,7 +561,12 @@ function registerIpc(result: OpenResult): void {
             unavailable = true
             break
           }
-          const r = applyAiRepair(c, text)
+          let r = applyAiRepair(c, text)
+          // Un secondo tentativo, con l'indicazione di che cosa non andava.
+          if (!r) {
+            const again = await cloud.localChat(REPAIR_SYSTEM, retryUserMessage(c), signal)
+            r = again === null ? null : applyAiRepair(c, again)
+          }
           if (r) repaired.push(r)
           else rejected++
         } catch (e) {

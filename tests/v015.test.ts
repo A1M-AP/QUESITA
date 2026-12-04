@@ -263,6 +263,13 @@ describe('AI locale in importazione', () => {
     // Una parola cambiata o aggiunta: la proposta viene scartata.
     expect(applyAiRepair(base, '{"tipo":"multipla","domanda":"Quale è lo scopo della norma ISO","opzioni":["Definire i requisiti del sistema","Garantire la certificazione","Nessuna delle altre"]}')).toBeNull()
     expect(applyAiRepair(base, 'non è JSON')).toBeNull()
+    // Una proposta che lascia tutto com'era, o con ancora troppe opzioni, non conta come sistemata.
+    const mc = { ...base, kind: 'multiple_choice' as const, text: 'Chi fa le leggi?', options: ['Il Parlamento, composto dalla Camera e dal Senato della', 'Repubblica', 'Il Governo', 'I giudici', 'Il Presidente'].map((t) => ({ text: t, isOriginalCorrect: false })) }
+    expect(needsAiRepair(mc)).toBe(true)
+    expect(applyAiRepair(mc, JSON.stringify({ tipo: 'multipla', domanda: mc.text, opzioni: mc.options.map((o) => o.text) }))).toBeNull()
+    const fixed = applyAiRepair(mc, JSON.stringify({ tipo: 'multipla', domanda: mc.text, opzioni: ['Il Parlamento, composto dalla Camera e dal Senato della Repubblica', 'Il Governo', 'I giudici', 'Il Presidente'] }))
+    expect(fixed?.options).toHaveLength(4)
+    expect(needsAiRepair({ ...mc, options: fixed!.options })).toBe(false)
     // Domande con una risposta già indicata o modificate a mano non si toccano.
     expect(needsAiRepair({ ...base, edited: true })).toBe(false)
   })
