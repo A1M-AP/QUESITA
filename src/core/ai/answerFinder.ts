@@ -14,7 +14,7 @@ export const ANSWER_FLAG = 'answer_from_ai'
 /** Domande per ogni avvio (ognuna è una ricerca e una richiesta all'AI). */
 export const MAX_AI_ANSWERS = 50
 /** Sotto questa fiducia la proposta non viene salvata. */
-export const MIN_CONFIDENCE = 0.5
+export const MIN_CONFIDENCE = 0.7
 
 export interface AnswerQuestion {
   kind: 'multiple_choice' | 'open'
@@ -51,7 +51,9 @@ export function answerUserMessage(q: AnswerQuestion, results: SearchResult[]): s
   const data = {
     tipo: q.kind === 'multiple_choice' ? 'scelta multipla' : 'risposta aperta',
     domanda: q.text,
-    ...(q.kind === 'multiple_choice' ? { opzioni: q.options.map((o, i) => ({ lettera: String.fromCharCode(65 + i), testo: o.text })) } : {}),
+    ...(q.kind === 'multiple_choice'
+      ? { opzioni: q.options.map((o, i) => ({ lettera: String.fromCharCode(65 + i), testo: o.text })) }
+      : {}),
     risultati_ricerca: results.map((r, i) => ({ numero: i + 1, titolo: r.title, indirizzo: r.url, anteprima: r.snippet }))
   }
   const json = JSON.stringify(data, null, 1).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
@@ -59,7 +61,10 @@ export function answerUserMessage(q: AnswerQuestion, results: SearchResult[]): s
 }
 
 const reply = z.object({
-  risposta: z.union([z.array(z.string().max(5)).max(26), z.string().max(4000)]).nullable().default(null),
+  risposta: z
+    .union([z.array(z.string().max(5)).max(26), z.string().max(4000)])
+    .nullable()
+    .default(null),
   fonti: z.array(z.coerce.number().int()).max(20).catch([]).default([]),
   fiducia: z.coerce.number().min(0).max(1).catch(0).default(0),
   motivazione: z.string().max(2000).catch('').default('')
@@ -88,24 +93,49 @@ export function parseFoundAnswer(raw: string, q: AnswerQuestion, results: Search
   }
   if (a.fiducia < MIN_CONFIDENCE) return null
   // Solo fonti che esistono davvero tra i risultati.
-  const sources = [...new Set(a.fonti)].filter((n) => n >= 1 && n <= results.length).map((n) => results[n - 1]!)
-  const base = { sources, confidence: a.fiducia, explanation: a.motivazione.trim().slice(0, 600) }
+  const cited = [...new Set(a.fonti)].filter((n) => n >= 1 && n <= results.length).map((n) => results[n - 1]!)
+  const base = { sources: cited, confidence: a.fiducia, explanation: a.motivazione.trim().slice(0, 600) }
   if (q.kind === 'multiple_choice') {
     const raw = Array.isArray(a.risposta) ? a.risposta : typeof a.risposta === 'string' ? a.risposta.split(/[\s,;/]+/) : []
-    const letters = raw.map((l) => l.trim().replace(/[()).]/g, '').toUpperCase()).filter(Boolean)
+    const letters = raw
+      .map((l) =>
+        l
+          .trim()
+          .replace(/[()).]/g, '')
+          .toUpperCase()
+      )
+      .filter(Boolean)
     if (letters.length === 0 || letters.some((l) => !/^[A-Z]$/.test(l))) return null
     const correct = [...new Set(letters.map((l) => l.charCodeAt(0) - 65))].sort((x, y) => x - y)
     if (correct.some((i) => i >= q.options.length) || correct.length === q.options.length) return null
-    return { ...base, correct, text: '' }
+    // Una fonte conta solo se parla davvero dell'opzione scelta: almeno una parola significativa in comune.
+    const words = correct.flatMap((i) => significantWords(q.options[i]!.text))
+    const sources =
+      words.length === 0
+        ? cited
+        : cited.filter((r) => {
+            const hay = `${r.title} ${r.snippet}`.toLowerCase()
+            return words.some((w) => hay.includes(w))
+          })
+    return { ...base, sources, correct, text: '' }
   }
   const text = typeof a.risposta === 'string' ? a.risposta.trim().slice(0, 2000) : ''
   if (!text) return null
   return { ...base, correct: [], text }
 }
 
+function significantWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4)
+}
+
 /** Nota salvata sulla domanda: fiducia, motivazione e fonti reali (titolo e indirizzo). */
 export function answerFlagMessage(f: FoundAnswer): string {
   const pct = Math.round(f.confidence * 100)
-  const src = f.sources.length ? ` Fonti: ${f.sources.map((s) => `${s.title} (${s.url})`).join('; ')}.` : ' Nessuna fonte della ricerca la conferma: si basa sulle conoscenze del modello.'
+  const src = f.sources.length
+    ? ` Fonti: ${f.sources.map((s) => `${s.title} (${s.url})`).join('; ')}.`
+    : ' Nessuna fonte della ricerca la conferma: si basa sulle conoscenze del modello.'
   return `Risposta trovata dall’AI (fiducia ${pct}%), da controllare. ${f.explanation}${src}`.slice(0, 2000)
 }

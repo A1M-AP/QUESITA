@@ -28,6 +28,9 @@ describe('risposte trovate dall’AI', () => {
     expect(ok!.sources.map((s) => s.url)).toEqual(['https://it.wikipedia.org/wiki/Roma'])
     expect(answerFlagMessage(ok!)).toMatch(/fiducia 90%.*https:\/\/it\.wikipedia\.org\/wiki\/Roma/)
     expect(parseFoundAnswer('{"risposta":"B","fonti":[],"fiducia":0.8}', q, results)?.correct).toEqual([1])
+    // Una fonte che non parla dell'opzione scelta non conta.
+    expect(parseFoundAnswer('{"risposta":["B"],"fonti":[2],"fiducia":0.9}', q, results)?.sources).toEqual([])
+    expect(parseFoundAnswer('{"risposta":["B"],"fonti":[1],"fiducia":0.6}', q, results)).toBeNull()
     expect(parseFoundAnswer('{"risposta":["D"],"fonti":[1],"fiducia":0.9}', q, results)).toBeNull()
     expect(parseFoundAnswer('{"risposta":["B"],"fonti":[1],"fiducia":0.3}', q, results)).toBeNull()
     expect(parseFoundAnswer('{"risposta":[],"fonti":[],"fiducia":0.9}', q, results)).toBeNull()
@@ -119,10 +122,10 @@ describe('ricerca su Wikipedia', () => {
       for (const v of Object.values(init.headers as Record<string, string>)) expect(v).toMatch(/^[\x20-\x7e]*$/)
       const q = new URL(url).searchParams.get('srsearch')!
       seen.push(q)
-      const hit = q.split(' ').length <= 6
+      const hit = q.split(' ').length <= 3
       return new Response(JSON.stringify({ query: { search: hit ? [{ title: 'Politica per la sicurezza', snippet: 'La <b>politica</b>' }] : [] } }), { status: 200 })
     }) as unknown as typeof fetch
-    const r = await searchWikipedia('Quale funzione aziendale ha il compito di definire la politica per la sicurezza?', 'it', fake, AbortSignal.timeout(1000))
+    const r = await searchWikipedia('Quale funzione aziendale ha il compito di definire la politica per la sicurezza?', 'it', fake, AbortSignal.timeout(5000))
     expect(seen).toHaveLength(2)
     expect(r[0]).toMatchObject({ title: 'Politica per la sicurezza', snippet: 'La politica', url: 'https://it.wikipedia.org/wiki/Politica_per_la_sicurezza' })
   })

@@ -53,6 +53,7 @@ import os from 'node:os'
 declare const __BUILD_DATE__: string
 declare const __BUILD_COMMIT__: string
 import { createAiAnswers } from './aiAnswers'
+import { httpsFetch } from './httpFetch'
 import { ESTIMATED_TOKENS_PER_REQUEST } from '../core/ai/prompt'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -212,6 +213,7 @@ function registerIpc(result: OpenResult): void {
   })
   const BRAVE_KEY = 'search:brave'
   const search = createSearchService({
+    fetch: httpsFetch as typeof fetch,
     settings: () => settings.get().search,
     offline: () => settings.get().offlineMode || !net.isOnline(),
     braveKey: () => secrets.get(BRAVE_KEY),

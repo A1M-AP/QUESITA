@@ -120,20 +120,39 @@ export function keywordQuery(text: string, max = 6): string {
 }
 
 export async function searchWikipedia(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
-  const first = await wikipediaQuery(query, lang, fetchImpl, signal)
-  if (first.length > 0) return first
-  const short = keywordQuery(query)
-  if (!short || short === query.toLowerCase()) return first
-  const second = await wikipediaQuery(short, lang, fetchImpl, signal)
-  if (second.length > 0) return second
-  const shorter = keywordQuery(query, 3)
-  return shorter && shorter !== short ? wikipediaQuery(shorter, lang, fetchImpl, signal) : second
+  // La frase intera porta spesso risultati fuori tema: si cercano le parole chiave, poi le 3 più significative.
+  const tries = [...new Set([keywordQuery(query), keywordQuery(query, 3)].filter((q) => q.length >= 3))]
+  if (tries.length === 0) tries.push(query)
+  let out: SearchResult[] = []
+  for (const [i, q] of tries.entries()) {
+    if (i > 0) await pause(1000, signal)
+    out = await wikipediaQuery(q, lang, fetchImpl, signal)
+    if (out.length > 0) break
+  }
+  return out
 }
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true })
+  })
 
 async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
   const base = `https://${lang}.wikipedia.org`
   const params = new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '6', format: 'json', utf8: '1' })
-  const body = (await getJson(fetchImpl, `${base}/w/api.php?${params}`, { 'user-agent': USER_AGENT }, signal)) as {
+  const url = `${base}/w/api.php?${params}`
+  const headers = { 'user-agent': USER_AGENT, 'api-user-agent': USER_AGENT }
+  let raw: unknown
+  try {
+    raw = await getJson(fetchImpl, url, headers, signal)
+  } catch (e) {
+    // Troppe richieste: si aspetta un momento e si riprova una volta.
+    if (!(e instanceof UserFacingError) || !/Limite di ricerche/.test(e.message)) throw e
+    await pause(2500, signal)
+    raw = await getJson(fetchImpl, url, headers, signal)
+  }
+  const body = raw as {
     query?: { search?: Array<{ title?: unknown; snippet?: unknown }> }
   }
   const list = Array.isArray(body?.query?.search) ? body.query.search : []
