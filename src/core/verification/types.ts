@@ -122,6 +122,8 @@ export interface VerificationJob {
 export interface ImportFlag {
   code: string
   message: string
+  /** Per la risposta presa dalla regola del documento: l'opzione assegnata (da 0). */
+  option?: number
 }
 
 /** Cosa riceve un verificatore. È un dato: non contiene istruzioni di sistema. */

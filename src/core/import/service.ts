@@ -6,6 +6,7 @@ import { UserFacingError, notFound } from '../errors'
 import { QUESTION_KINDS, questionInput, type Id } from '../model'
 import type { QuesitaRepository, QuestionProvenance } from '../repository'
 import { letterIndex } from './normalize'
+import { RULE_FLAG } from './ruleAnswers'
 import { analyzeCandidates, candidateAnswer, hasErrors, type ExistingQuestion } from './analyze'
 import { csvToCandidates } from './csv'
 import { describeSolutions, mergeSolutions, type SolutionsStats } from './solutions'
@@ -96,6 +97,17 @@ const KEPT_FLAGS: string[] = [
   'answer_text_unmatched',
   'estimated_split'
 ]
+
+/**
+ * Domanda con la risposta assegnata dalla regola del documento ("la A è sempre quella esatta"): lo si annota sulla
+ * domanda, con l'opzione scelta, così dopo l'importazione si può ancora togliere quella risposta.
+ */
+function ruleFlag(c: ImportCandidate): Array<{ code: string; message: string; option: number }> {
+  if (c.kind !== 'multiple_choice' || c.answerSource !== 'document_rule') return []
+  const option = c.options.findIndex((o) => o.isOriginalCorrect)
+  if (option < 0) return []
+  return [{ code: RULE_FLAG, message: 'Risposta assegnata dalla regola del documento, non indicata accanto alla domanda.', option }]
+}
 
 export interface ImportHooks {
   /** Chiamato dopo la conferma, con le domande appena salvate (es. per accodarle alla verifica). */
@@ -391,9 +403,10 @@ export function createImportService(store: ImportStore, repo: QuesitaRepository,
               .join(' · '),
             confidence: candidate.confidence,
             extractedAnswer: candidate.extractedAnswer ?? '',
-            flags: candidate.issues
-              .filter((i) => KEPT_FLAGS.includes(i.code))
-              .map((i) => ({ code: i.code, message: i.message }))
+            flags: [
+              ...candidate.issues.filter((i) => KEPT_FLAGS.includes(i.code)).map((i) => ({ code: i.code, message: i.message })),
+              ...ruleFlag(candidate)
+            ]
           }
           questionIds.push(repo.insertQuestion(input, provenance))
         }

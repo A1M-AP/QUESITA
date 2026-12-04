@@ -114,6 +114,23 @@ describe('banche dati dei concorsi', () => {
     expect(ctx.service.getPaniere(p.id).name).toBe('Materia prima')
     expect(ctx.service.listQuestions({ paniereId: r.panieri[1]!.id }).length).toBe(3)
   })
+
+  it('dopo la conferma ricorda quali risposte vengono dalla regola, per poterle togliere', async () => {
+    const { SqliteVerificationStore } = await import('../src/db/verificationStore')
+    const { questionsWithRuleAnswer } = await import('../src/core/import/ruleAnswers')
+    const ctx = setup()
+    const p = ctx.service.createPaniere({ name: 'banca', subjectId: null, courseId: null, description: '' })
+    const d = parseDocumentText([{ page: 1, lines: BANK }])
+    const v = ctx.imports.start({
+      paniereId: p.id, fileName: 'banca.pdf', fileKind: 'pdf', fileSha256: 's', fileSize: 1, candidates: d.candidates,
+      report: { pageCount: 1, pagesWithoutText: [], notes: [], answerRule: 'A', sections: d.sections }, csv: null, archiveOriginal: false
+    })
+    const r = ctx.imports.commit(v.batch.id)
+    const store = new SqliteVerificationStore(ctx.db)
+    const questions = r.questionIds.map((id) => ctx.repo.getQuestion(id)!)
+    expect(store.getImportFlags(r.questionIds[0]!)).toContainEqual(expect.objectContaining({ code: 'answer_from_rule', option: 0 }))
+    expect(questionsWithRuleAnswer(questions, (id) => store.getImportFlags(id))).toEqual(r.questionIds)
+  })
 })
 
 describe('file delle lezioni', () => {

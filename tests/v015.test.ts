@@ -217,23 +217,18 @@ describe('AI integrata: download', () => {
 describe('risposte assegnate dalla regola, dopo l’importazione', () => {
   it('trova solo le domande con la risposta presa dalla regola e non cambiate a mano', async () => {
     const { questionsWithRuleAnswer } = await import('../src/core/import/ruleAnswers')
-    const cand = (text: string, src: string, correct: number) => ({
-      text,
-      answerSource: src,
-      options: [0, 1, 2].map((i) => ({ text: `o${i}`, isOriginalCorrect: i === correct }))
-    })
-    const draft = { candidates: [cand('Prima domanda', 'document_rule', 0), cand('Seconda domanda', 'marked', 0), cand('Terza domanda', 'document_rule', 0)] }
-    const q = (id: string, text: string, correct: number, batchId: string | null = 'b1') => ({
+    const q = (id: string, correct: number) => ({
       id,
       kind: 'multiple_choice' as const,
-      text,
-      options: [0, 1, 2].map((i) => ({ isOriginalCorrect: i === correct })),
-      importInfo: { batchId }
+      options: [0, 1, 2].map((i) => ({ isOriginalCorrect: i === correct }))
     })
-    const ids = questionsWithRuleAnswer(
-      [q('1', 'Prima domanda', 0), q('2', 'Seconda domanda', 0), q('3', 'Terza domanda', 2), q('4', 'Prima domanda', 0, null)],
-      (b) => (b === 'b1' ? (draft as never) : null)
-    )
+    const flags: Record<string, Array<{ code: string; message: string; option?: number }>> = {
+      '1': [{ code: 'answer_from_rule', message: '', option: 0 }],
+      '2': [{ code: 'answer_conflict', message: '' }],
+      // Risposta cambiata a mano dopo l'importazione.
+      '3': [{ code: 'answer_from_rule', message: '', option: 0 }]
+    }
+    const ids = questionsWithRuleAnswer([q('1', 0), q('2', 0), q('3', 2), q('4', 0)], (id) => flags[id] ?? [])
     expect(ids).toEqual(['1'])
   })
 })

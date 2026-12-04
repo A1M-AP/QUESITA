@@ -178,7 +178,8 @@ function registerIpc(result: OpenResult): void {
     builtin: { ready: () => builtinAi.ready(), chat: builtinAi.chat, model: () => settings.get().builtinAiModel }
   })
   // Verificatori in ordine di preferenza, secondo le impostazioni correnti.
-  const verification = createVerificationService(new SqliteVerificationStore(db), repository, {
+  const verificationStore = new SqliteVerificationStore(db)
+  const verification = createVerificationService(verificationStore, repository, {
     verifiers: () => {
       const s = settings.get()
       // Prima il cloud (se pronto), poi l'AI locale (integrata o servizio sul PC), poi i controlli locali.
@@ -923,7 +924,7 @@ function registerIpc(result: OpenResult): void {
         .listQuestions({ search: '', paniereId, limit: 100_000 })
         .map((q) => repository.getQuestion(q.id))
         .filter((q): q is NonNullable<typeof q> => q !== null)
-      const ids = questionsWithRuleAnswer(all, (b) => importStore.getDraft(b))
+      const ids = questionsWithRuleAnswer(all, (id) => verificationStore.getImportFlags(id))
       if (apply !== true) return { count: ids.length, removed: 0 }
       const byId = new Map(all.map((q) => [q.id, q]))
       transaction(db, () => {
