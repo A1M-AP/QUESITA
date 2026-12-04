@@ -115,7 +115,7 @@ export function createBuiltinAi(deps: {
         return m
       } catch (e) {
         engine = 'error'
-        engineError = e instanceof AiCallError ? e.message : 'Il modello non si è caricato (memoria insufficiente o file non compatibile).'
+        engineError = e instanceof AiCallError ? e.message : loadErrorMessage(e)
         deps.log.error('AI integrata: caricamento non riuscito', e)
         loading = null
         modelFile = null
@@ -277,4 +277,17 @@ export async function readMagic(path: string): Promise<string> {
   let out = ''
   for await (const c of s) out += (c as Buffer).toString('latin1')
   return out
+}
+
+/** Spiegazione per l'utente di un caricamento non riuscito, con la causa vera (senza percorsi lunghi). */
+export function loadErrorMessage(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e)
+  const short = raw.replace(/\s+/g, ' ').slice(0, 200)
+  if (/ENOENT|not found|Cannot find module/i.test(raw)) {
+    return `Il modello non si è caricato: manca un file del motore dell'AI integrata nell'installazione (${short}). Reinstalla o aggiorna QUESITA.`
+  }
+  if (/memory|alloc|VRAM|out of/i.test(raw)) {
+    return `Il modello non si è caricato: memoria insufficiente. Prova il modello più piccolo o l'uso del solo processore. (${short})`
+  }
+  return `Il modello non si è caricato: ${short}`
 }

@@ -282,3 +282,12 @@ describe('PDF scansionati (OCR)', () => {
     expect(r.report.notes.some((n) => n.includes('OCR'))).toBe(true)
   }, 120_000)
 })
+
+describe('AI integrata: errori di caricamento', () => {
+  it('mostra la causa vera invece di "memoria insufficiente"', async () => {
+    const { loadErrorMessage } = await import('../src/main/builtinAi')
+    expect(loadErrorMessage(new Error('ENOENT, node_modules\\node-llama-cpp\\llama\\binariesGithubRelease.json not found'))).toMatch(/manca un file/)
+    expect(loadErrorMessage(new Error('failed to allocate VRAM buffer'))).toMatch(/memoria insufficiente/)
+    expect(loadErrorMessage(new Error('formato sconosciuto'))).toBe('Il modello non si è caricato: formato sconosciuto')
+  })
+})

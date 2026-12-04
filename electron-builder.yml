@@ -8,12 +8,13 @@ files:
   - out/**
   - package.json
   # AI integrata: si includono solo i binari Windows per processore e Vulkan (funziona con le schede NVIDIA, AMD e Intel).
-  # Le varianti CUDA pesano centinaia di MB e non servono; i sorgenti di llama.cpp non si compilano sul PC dell'utente.
+  # Le varianti CUDA pesano centinaia di MB e non servono.
   - "!**/node_modules/@node-llama-cpp/*cuda*/**"
   - "!**/node_modules/@node-llama-cpp/linux-*/**"
   - "!**/node_modules/@node-llama-cpp/mac-*/**"
   - "!**/node_modules/@node-llama-cpp/win-arm64/**"
-  - "!**/node_modules/node-llama-cpp/llama/**"
+  # Della cartella llama si toglie solo l'archivio dei sorgenti (36 MB): i .json e grammars/ servono a getLlama.
+  - "!**/node_modules/node-llama-cpp/llama/gitRelease.bundle"
   # OCR: il modello italiano compatto (4.0.0_best_int). Tutte le varianti di tesseract.js-core restano:
   # tesseract.js 7.0.0 in Node carica sempre quelle senza "-lstm" (il parametro oem arriva come booleano).
   - "!**/node_modules/@tesseract.js-data/ita/4.0.0/**"
