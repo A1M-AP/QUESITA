@@ -106,22 +106,31 @@ const STOP_WORDS = new Set(
 
 /** Parole chiave della domanda: la ricerca di Wikipedia richiede tutte le parole, quindi una frase intera spesso non trova nulla. */
 export function keywordQuery(text: string, max = 6): string {
-  const words = text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+  const tokens = text
+    .replace(/[^\p{L}\p{N}\s'.-]/gu, ' ')
     .split(/\s+/)
-    .map((w) => w.replace(/^[a-z]+'/, ''))
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(w))
+    .map((w) => w.replace(/^[\p{L}]+'/u, '').replace(/^[.'-]+|[.'-]+$/g, ''))
+    .filter(Boolean)
+  // Sigle e termini tecnici (OHSAS, 18001, E.M.A.S., ISO) valgono più delle parole comuni.
+  const technical = (w: string) => /\d/.test(w) || (/^[\p{Lu}.]{2,}$/u.test(w) && w.replace(/\./g, '').length >= 2)
+  const score = (w: string) => (technical(w) ? 100 : 0) + w.length
   const seen = new Set<string>()
-  const unique = words.filter((w) => (seen.has(w) ? false : (seen.add(w), true)))
-  // Le parole più lunghe sono di solito le più significative; l'ordine originale si conserva.
-  const keep = new Set([...unique].sort((a, b) => b.length - a.length).slice(0, max))
+  const unique: string[] = []
+  for (const t of tokens) {
+    const w = technical(t) ? t.replace(/\./g, '') : t.toLowerCase()
+    const k = w.toLowerCase()
+    if ((!technical(t) && (w.length <= 2 || STOP_WORDS.has(k))) || seen.has(k)) continue
+    seen.add(k)
+    unique.push(w)
+  }
+  // L'ordine originale si conserva.
+  const keep = new Set([...unique].sort((x, y) => score(y) - score(x)).slice(0, max))
   return unique.filter((w) => keep.has(w)).join(' ')
 }
 
 export async function searchWikipedia(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
   // La frase intera porta spesso risultati fuori tema: si cercano le parole chiave, poi le 3 più significative.
-  const tries = [...new Set([keywordQuery(query), keywordQuery(query, 3)].filter((q) => q.length >= 3))]
+  const tries = [...new Set([keywordQuery(query, 5), keywordQuery(query, 3), keywordQuery(query, 2)].filter((q) => q.length >= 3))]
   if (tries.length === 0) tries.push(query)
   let out: SearchResult[] = []
   for (const [i, q] of tries.entries()) {

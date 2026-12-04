@@ -130,3 +130,12 @@ describe('ricerca su Wikipedia', () => {
     expect(r[0]).toMatchObject({ title: 'Politica per la sicurezza', snippet: 'La politica', url: 'https://it.wikipedia.org/wiki/Politica_per_la_sicurezza' })
   })
 })
+
+describe('parole chiave per la ricerca', () => {
+  it('le sigle e i numeri hanno la precedenza', async () => {
+    const { keywordQuery } = await import('../src/core/search/service')
+    expect(keywordQuery('Nei sistemi OHSAS 18001 la direzione deve dimostrare il suo impegno mediante:', 3)).toBe('OHSAS 18001 dimostrare')
+    expect(keywordQuery("Che cos'è l'E.M.A.S. ?", 3)).toBe('EMAS')
+    expect(keywordQuery('Un SGA secondo la norma ISO 14001 prevede:', 3)).toBe('SGA ISO 14001')
+  })
+})
