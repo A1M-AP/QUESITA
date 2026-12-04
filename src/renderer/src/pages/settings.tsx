@@ -4,7 +4,7 @@ import { call, errorMessage } from '../api'
 import { AiSettingsSection } from './ai'
 import { SearchSettingsSection } from './search'
 import { ConfirmDialog, LoadState, PageHeader, Section, formatDateTime, plural, useLoad, useToast } from '../components/ui'
-import { Icon } from '../components/icons'
+import { BrandMark, Icon } from '../components/icons'
 
 const MODE_LABEL = {
   'profilo-utente': 'Cartella del profilo utente (predefinita)',
@@ -607,6 +607,93 @@ export function SettingsPage({ onThemeChange, section }: { onThemeChange: (t: Ap
             </button>
           </li>
         </ul>
+      </Section>
+
+      <div id="settings-info" />
+      <Section title="Informazioni su QUESITA" icon="info">
+        <LoadState state={info}>
+          {(i) => {
+            const kind = !i.packaged ? 'versione di sviluppo' : i.portable ? 'portatile (un solo file .exe)' : 'installata o estratta da zip'
+            const built = i.build.date ? formatDateTime(i.build.date) : ''
+            const ai = i.builtinAi.model ? `${i.builtinAi.model.replace(/\.gguf$/i, '')} · ${i.builtinAi.gpu === 'cpu' ? 'solo processore' : 'scheda video se disponibile'}` : 'nessun modello scelto'
+            const lines = [
+              `QUESITA ${i.version} (${kind})`,
+              ...(built ? [`Compilata il ${built}${i.build.commit ? ` · ${i.build.commit}` : ''}`] : []),
+              `AI integrata: ${ai}`,
+              `Schema dati v${i.schemaVersion}`,
+              `Electron ${i.runtime.electron} · Chromium ${i.runtime.chrome} · Node.js ${i.runtime.node}`,
+              `${i.runtime.os} (${i.runtime.arch})`,
+              `Dati: ${MODE_LABEL[i.paths.mode]}`
+            ]
+            return (
+              <>
+                <div className="about">
+                  <BrandMark size={44} />
+                  <div>
+                    <strong className="about-name">QUESITA {i.version}</strong>
+                    <p className="muted small">Domande, verifiche e quiz per lo studio universitario. Tutti i dati restano su questo computer.</p>
+                  </div>
+                </div>
+                <dl className="kv">
+                  <dt>Versione</dt>
+                  <dd>
+                    {i.version} · {kind}
+                  </dd>
+                  {built && (
+                    <>
+                      <dt>Compilata</dt>
+                      <dd>
+                        {built}
+                        {i.build.commit && <> · <code>{i.build.commit}</code></>}
+                      </dd>
+                    </>
+                  )}
+                  <dt>AI integrata</dt>
+                  <dd>{ai}</dd>
+                  <dt>Cartella dati</dt>
+                  <dd>
+                    <code>{i.paths.root}</code>
+                  </dd>
+                  <dt>Schema dati</dt>
+                  <dd>v{i.schemaVersion}</dd>
+                  <dt>Componenti</dt>
+                  <dd>
+                    Electron {i.runtime.electron} · Chromium {i.runtime.chrome} · Node.js {i.runtime.node}
+                  </dd>
+                  <dt>Sistema</dt>
+                  <dd>
+                    {i.runtime.os} ({i.runtime.arch})
+                  </dd>
+                  <dt>Registro</dt>
+                  <dd>
+                    <code>{i.logFile}</code>
+                  </dd>
+                  <dt>Licenza</dt>
+                  <dd>Apache-2.0. Componenti: Electron, React, pdf.js, Tesseract (OCR), node-llama-cpp; i modelli Qwen3 hanno licenza Apache-2.0.</dd>
+                </dl>
+                <h4>Novità della versione 0.17</h4>
+                <ul className="small">
+                  <li>«Trova le risposte con l’AI» nella pagina del paniere: per le domande senza risposta cerca sul web e fa scegliere all’AI la risposta, segnata come da controllare con le fonti.</li>
+                  <li>AI integrata più affidabile nei pacchetti per Windows, lettura dei PDF scansionati (OCR) e «Sistema con l’AI locale» migliorato.</li>
+                  <li>Riconoscimento migliore di panieri e soluzioni: elenchi a) b) dentro le opzioni, codice e tabelle nelle risposte aperte.</li>
+                </ul>
+                <div className="actions">
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      navigator.clipboard
+                        .writeText(lines.join('\n'))
+                        .then(() => toast('Informazioni copiate'))
+                        .catch(() => toast('Copia non riuscita', 'error'))
+                    }
+                  ><Icon name="paperclip" />
+                    Copia le informazioni
+                  </button>
+                </div>
+              </>
+            )
+          }}
+        </LoadState>
       </Section>
 
       <ConfirmDialog

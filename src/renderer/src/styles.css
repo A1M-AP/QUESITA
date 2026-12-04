@@ -3238,3 +3238,17 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
   display: grid;
   gap: 4px;
 }
+
+/* Informazioni su QUESITA */
+.about {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.about-name {
+  font-size: 1.15rem;
+}
+.about p {
+  margin: 2px 0 0;
+}

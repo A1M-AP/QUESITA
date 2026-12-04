@@ -72,6 +72,7 @@ const EXTRA_COMMANDS: Command[] = [
   { label: 'Importa domande', hint: 'PDF o CSV', icon: 'upload', keywords: 'file pdf csv', route: { page: 'import' } },
   { label: 'Copie di sicurezza', hint: 'Impostazioni', icon: 'backup', keywords: 'backup ripristino onedrive', route: { page: 'settings', section: 'backup' } },
   { label: 'Guida', hint: 'F1', icon: 'help', keywords: 'aiuto help', route: { page: 'guide' } },
+  { label: 'Informazioni su QUESITA', hint: 'Impostazioni', icon: 'info', keywords: 'versione info about novità', route: { page: 'settings', section: 'info' } },
   { label: 'Impostazioni', icon: 'settings', keywords: 'opzioni tema voce promemoria', route: { page: 'settings' } }
 ]
 const COMMANDS: Command[] = [

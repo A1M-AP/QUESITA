@@ -62,6 +62,16 @@ export interface AppInfo {
   /** Copia creata prima dell'ultima migrazione, se avvenuta in questo avvio. */
   preMigrationBackup: string | null
   platform: string
+  /** Versioni dei componenti (Electron, Chromium, Node.js) e architettura. */
+  runtime: { electron: string; chrome: string; node: string; arch: string; os: string }
+  /** Eseguibile portatile, installato o in sviluppo. */
+  packaged: boolean
+  /** Data di compilazione (ISO) e commit; vuoti se non disponibili. */
+  build: { date: string; commit: string }
+  /** Versione portatile (un solo .exe) invece che installata o estratta. */
+  portable: boolean
+  /** Modello dell'AI integrata scelto e uso della scheda video. */
+  builtinAi: { model: string | null; gpu: 'auto' | 'cpu' }
   /** Ripristino o cancellazione applicati in questo avvio. */
   lastOperation: AppliedOperation | null
 }

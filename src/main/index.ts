@@ -48,6 +48,10 @@ import { SqliteLessonStore } from '../db/lessonStore'
 import { createLessonService, isRiskyFile, LESSON_FILE_MAX_BYTES, LESSON_FILES_PER_ADD, sanitizeFileName } from '../core/lessons/service'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
+import os from 'node:os'
+
+declare const __BUILD_DATE__: string
+declare const __BUILD_COMMIT__: string
 import { createAiAnswers } from './aiAnswers'
 import { ESTIMATED_TOKENS_PER_REQUEST } from '../core/ai/prompt'
 
@@ -494,6 +498,20 @@ function registerIpc(result: OpenResult): void {
       logFile: log.file,
       preMigrationBackup: result.preMigrationBackup,
       platform: process.platform,
+      runtime: {
+        electron: process.versions.electron ?? '',
+        chrome: process.versions.chrome ?? '',
+        node: process.versions.node,
+        arch: process.arch,
+        os: `${os.type()} ${os.release()}`
+      },
+      packaged: app.isPackaged,
+      build: {
+        date: typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : '',
+        commit: typeof __BUILD_COMMIT__ === 'string' ? __BUILD_COMMIT__ : ''
+      },
+      portable: !!process.env.PORTABLE_EXECUTABLE_DIR,
+      builtinAi: { model: settings.get().builtinAiModel, gpu: settings.get().builtinAiGpu },
       lastOperation
     }),
     getSettings: () => settings.get(),
