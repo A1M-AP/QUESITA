@@ -83,15 +83,15 @@ describe('quiz', () => {
 
   it('il ripasso propone le domande sbagliate l’ultima volta e quelle mai affrontate', () => {
     const s = setup()
-    const a = s.mc('A?', 0)
-    const b = s.mc('B?', 1)
-    s.mc('C?', 2)
+    const right = new Map([s.mc('A?', 0), s.mc('B?', 1), s.mc('C?', 2)].map((q, i) => [q.id, ['Milano', 'Roma', 'Napoli'][i]!]))
+    // Le 2 domande della sessione sono scelte a caso: la prima risposta è sbagliata, la seconda giusta.
     const v = s.quiz.createSession({ count: 2 })
-    for (const item of v.items) {
-      const right = item.questionId === a.id ? 'Milano' : 'Roma'
-      const pick = item.questionId === b.id ? 'Napoli' : right
+    const b = { id: v.items[0]!.questionId! }
+    v.items.forEach((item, i) => {
+      const correct = right.get(item.questionId!)!
+      const pick = i === 0 ? ['Milano', 'Roma', 'Napoli'].find((t) => t !== correct)! : correct
       s.quiz.answer(v.session.id, item.id, { type: 'choice', selected: [item.options.find((o) => o.text === pick)!.letter] })
-    }
+    })
     s.quiz.finish(v.session.id)
     const counts = s.quiz.sourceCounts()
     expect(counts).toEqual({ all: 3, due: 1, wrong: 1, review: 0, unseen: 1, marked: 0 })
