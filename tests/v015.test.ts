@@ -291,3 +291,73 @@ describe('AI integrata: errori di caricamento', () => {
     expect(loadErrorMessage(new Error('formato sconosciuto'))).toBe('Il modello non si è caricato: formato sconosciuto')
   })
 })
+
+describe('transazioni annidate', () => {
+  it('una transazione dentro un’altra usa un savepoint e un errore annulla tutto', async () => {
+    const { DatabaseSync } = await import('node:sqlite')
+    const { transaction } = await import('../src/db/database')
+    const db = new DatabaseSync(':memory:')
+    db.exec('CREATE TABLE t (x INTEGER)')
+    transaction(db as never, () => {
+      db.exec('INSERT INTO t VALUES (1)')
+      transaction(db as never, () => db.exec('INSERT INTO t VALUES (2)'))
+    })
+    expect(() =>
+      transaction(db as never, () => {
+        db.exec('INSERT INTO t VALUES (3)')
+        transaction(db as never, () => {
+          throw new Error('no')
+        })
+      })
+    ).toThrow('no')
+    expect(db.prepare('SELECT COUNT(*) AS n FROM t').get()).toEqual({ n: 2 })
+    db.close()
+  })
+})
+
+describe('layout del PDF: elenchi dentro le opzioni e tabelle nelle risposte', () => {
+  const Q = 'f6'
+  const O = 'f1'
+  const page = (rows: Array<[string, number, string]>) => [{ page: 1, lines: rows.map((r) => r[0]), meta: rows.map((r) => ({ text: r[0], x: r[1], font: r[2] })) }]
+  it('le lettere a) b) ripetute dentro le opzioni non diventano opzioni', () => {
+    const d = parseDocumentText(
+      page([
+        ['Lezione 001', 37, Q],
+        ['01. La direzione deve dimostrare il suo impegno mediante:', 37, Q],
+        ['a) la disponibilità di risorse', 48, O],
+        ['b) la definizione dei ruoli', 37, O],
+        ['a) la disponibilità di risorse', 48, O],
+        ['b) la definizione dei ruoli', 37, O],
+        ['c) la documentazione', 37, O],
+        ['a) la definizione dei ruoli', 48, O],
+        ['Nessuna delle risposte indicate', 48, O],
+        ['02. Seconda domanda?', 37, Q],
+        ['Uno', 48, O],
+        ['Due', 48, O]
+      ]) as never
+    )
+    const c = d.candidates[0]!
+    expect(c.text).toBe('La direzione deve dimostrare il suo impegno mediante:')
+    expect(c.options.map((o) => o.text)).toEqual([
+      'a) la disponibilità di risorse b) la definizione dei ruoli',
+      'a) la disponibilità di risorse b) la definizione dei ruoli c) la documentazione',
+      'a) la definizione dei ruoli',
+      'Nessuna delle risposte indicate'
+    ])
+  })
+  it('l’intestazione di una tabella in grassetto resta nella risposta aperta', () => {
+    const d = parseDocumentText(
+      page([
+        ['Lezione 001', 37, Q],
+        ['Parte B – domande a risposta aperta', 37, Q],
+        ['01. Confronta le classi SVC e LinearSVC. Quali sono le differenze in termini di', 37, Q],
+        ['scalabilità?', 37, Q],
+        ['SVC LinearSVC', 37, Q],
+        ['Libreria libsvm liblinear', 37, O]
+      ]) as never
+    )
+    const c = d.candidates[0]!
+    expect(c.text).toMatch(/scalabilità\?$/)
+    expect(c.originalAnswerText).toMatch(/^SVC LinearSVC/)
+  })
+})

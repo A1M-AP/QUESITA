@@ -109,6 +109,11 @@ interface Draft {
   /** Margine e carattere delle righe di testo (solo PDF), allineati a textLines. */
   textMeta: Array<LineMeta | null>
   options: Array<{ letter: string; lines: string[]; marked: boolean }>
+  /** Tutte le righe di testo e opzioni così come sono nel file, con il loro layout (per rifare la divisione). */
+  rawLines: string[]
+  rawMeta: Array<LineMeta | null>
+  /** Una lettera è ricomparsa fuori sequenza ("a) b) … a)"): le lettere sono un elenco dentro le opzioni. */
+  letterRestart: boolean
   answerLine: string | null
   answerExtraLines: string[]
   explanationLines: string[]
@@ -399,8 +404,11 @@ export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
           marked: opt.marked
         })
         cur.state = 'options'
+        cur.rawLines.push(line)
+        cur.rawMeta.push(m)
         return
       }
+      if (cur && opt && cur.options.length > 0 && cur.state === 'options') cur.letterRestart = true
 
       if (q) {
         const n = Number(q[1] ?? q[2])
@@ -436,6 +444,9 @@ export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
             textLines: text ? [text] : [],
             textMeta: text ? [m] : [],
             options: [],
+            rawLines: text ? [text] : [],
+            rawMeta: text ? [m] : [],
+            letterRestart: false,
             answerLine: null,
             answerExtraLines: [],
             explanationLines: [],
@@ -516,6 +527,10 @@ function splitGluedOption(cur: Draft, line: string): boolean {
 }
 
 function pushContinuation(cur: Draft, line: string, meta: LineMeta | null = null) {
+  if (cur.state === 'text' || cur.state === 'options') {
+    cur.rawLines.push(line)
+    cur.rawMeta.push(meta)
+  }
   if (splitGluedOption(cur, line)) return
   if (cur.state === 'explanation') cur.explanationLines.push(line)
   else if (cur.state === 'answer') cur.answerExtraLines.push(line)
@@ -623,6 +638,20 @@ function buildCandidate(
   }))
   let inlineAnswer = ''
 
+  // Lettere fuori sequenza ("a) … b) … a) …"): sono elenchi dentro le opzioni. Se il layout del PDF mostra
+  // dove inizia ogni opzione (stesso rientro, un altro carattere rispetto alla domanda), vale quello.
+  if (d.letterRestart && d.answerLine === null) {
+    const raw = splitByLayout(d.rawLines, d.rawMeta)
+    const opts = raw ? groupOptionsByIndent(raw.rest, raw.restMeta, fullLine) : []
+    if (raw && opts.length >= 2 && opts.length <= 10 && opts.every((l) => l.length <= 1500)) {
+      options = opts.map((l) => {
+        const marked = TRAILING_MARK_RE.test(l)
+        return { text: cleanText(marked ? l.replace(TRAILING_MARK_RE, '') : l), isOriginalCorrect: marked }
+      })
+      textLines = raw.question
+    }
+  }
+
   // Opzioni senza lettere: righe dopo la prima riga della domanda che termina con "?" o ":".
   const layout = splitByLayout(textLines, d.textMeta)
   if (options.length === 0 && d.answerLine === null && d.part !== 'open' && layout) {
@@ -651,8 +680,17 @@ function buildCandidate(
     // Con il layout del PDF il confine è certo: la risposta ha un altro carattere.
     const openLayout = splitByLayout(textLines, d.textMeta, true)
     if (openLayout) {
-      inlineAnswer = cleanText(openLayout.rest.join('\n'))
-      textLines = openLayout.question
+      // Righe in grassetto subito dopo la domanda (es. l'intestazione di una tabella nella risposta) hanno lo
+      // stesso carattere: se una riga prima della fine termina con "?", la domanda finisce lì.
+      let q = openLayout.question
+      let rest = openLayout.rest
+      const lastAsk = q.findLastIndex((l) => /\?["'”»)]?\s*$/.test(l))
+      if (lastAsk >= 0 && lastAsk < q.length - 1) {
+        rest = [...q.slice(lastAsk + 1), ...rest]
+        q = q.slice(0, lastAsk + 1)
+      }
+      inlineAnswer = cleanText(rest.join('\n'))
+      textLines = q
     }
     const k = inlineAnswer ? -1 : textLines.findIndex((l) => /[.?]\s*$/.test(l))
     if (k >= 0 && k < textLines.length - 1) {

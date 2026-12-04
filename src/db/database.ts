@@ -39,15 +39,26 @@ export function getSchemaVersion(db: Db): number {
   return row.v ?? 0
 }
 
+const depth = new WeakMap<Db, number>()
+
+/**
+ * Esegue fn in una transazione. Se una transazione è già aperta (per esempio un'operazione che ne apre una
+ * dentro un'altra), si usa un savepoint: un errore annulla solo la parte interna e lo rilancia.
+ */
 export function transaction<T>(db: Db, fn: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
+  const level = depth.get(db) ?? 0
+  const name = `sp${level}`
+  db.exec(level === 0 ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${name}`)
+  depth.set(db, level + 1)
   try {
     const result = fn()
-    db.exec('COMMIT')
+    db.exec(level === 0 ? 'COMMIT' : `RELEASE ${name}`)
     return result
   } catch (e) {
-    db.exec('ROLLBACK')
+    db.exec(level === 0 ? 'ROLLBACK' : `ROLLBACK TO ${name}; RELEASE ${name}`)
     throw e
+  } finally {
+    depth.set(db, level)
   }
 }
 
