@@ -48,6 +48,8 @@ import { SqliteLessonStore } from '../db/lessonStore'
 import { createLessonService, isRiskyFile, LESSON_FILE_MAX_BYTES, LESSON_FILES_PER_ADD, sanitizeFileName } from '../core/lessons/service'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
+import { createAiAnswers } from './aiAnswers'
+import { ESTIMATED_TOKENS_PER_REQUEST } from '../core/ai/prompt'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
@@ -220,6 +222,27 @@ function registerIpc(result: OpenResult): void {
         settings.update({ searchUsage: { day, count: (u.day === day ? u.count : 0) + 1 } })
       }
     }
+  })
+  const aiAnswers = createAiAnswers({
+    questions: (paniereId) =>
+      repository
+        .listQuestions({ search: '', paniereId, limit: 100_000 })
+        .map((q) => repository.getQuestion(q.id))
+        .filter((q): q is NonNullable<typeof q> => q !== null),
+    save: (q, a) =>
+      repository.updateQuestion(q.id, {
+        paniereId: q.paniereId,
+        kind: q.kind,
+        text: q.text,
+        originalAnswerText: q.kind === 'open' ? a.text : q.originalAnswerText,
+        notes: q.notes,
+        options: q.options.map((o, i) => ({ text: o.text, isOriginalCorrect: q.kind === 'multiple_choice' ? a.correct.includes(i) : o.isOriginalCorrect }))
+      }),
+    addFlag: (id, flag) => verificationStore.setImportFlag(id, flag),
+    search: (query) => search.search(query),
+    chat: (system, user, signal) => cloud.chat(system, user, signal),
+    onSaved: (ids) => enqueue(ids, 'risposta AI'),
+    log
   })
   const searchStatus = () => {
     const s = settings.get()
@@ -921,6 +944,40 @@ function registerIpc(result: OpenResult): void {
       log.info(`Soluzioni applicate a un paniere: ${answers.length} risposte su ${missing.length} domande senza risposta`)
       return { missing: missing.length, answered: answers.length, unmatched: missing.length - answers.length, solutions: stats.solutions }
     },
+    aiAnswersInfo: async (paniereId) => {
+      if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
+      service.getPaniere(paniereId)
+      const { missing, perRun } = aiAnswers.info(paniereId)
+      const s = settings.get()
+      const cloudOk = (await cloud.availability('cloud')).available
+      const localState = cloudOk ? null : await cloud.availability('local')
+      const provider = s.aiProviders.find((p) => scopeOf(p) === 'cloud' && cloud.providerState(p).ready)
+      const cost =
+        cloudOk && provider && provider.priceInputPerM !== null && provider.priceOutputPerM !== null
+          ? (perRun * (ESTIMATED_TOKENS_PER_REQUEST.input + 1500) * provider.priceInputPerM + perRun * ESTIMATED_TOKENS_PER_REQUEST.output * provider.priceOutputPerM) /
+            1_000_000
+          : null
+      const today = s.searchUsage.day === localDay(new Date()) ? s.searchUsage.count : 0
+      return {
+        missing,
+        perRun,
+        search: search.enabled().map((p) => SEARCH_PROVIDER_INFO[p].name),
+        ai: cloudOk ? { scope: 'cloud' as const, reason: provider?.name ?? 'AI cloud' } : localState?.available ? { scope: 'local' as const, reason: 'AI locale' } : null,
+        cost,
+        searchesLeft: s.offlineMode ? 0 : Math.max(0, s.search.dailyLimit - today)
+      }
+    },
+    aiAnswersStart: async (paniereId) => {
+      if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
+      service.getPaniere(paniereId)
+      if (search.enabled().length === 0) throw new UserFacingError('Attiva almeno un servizio in Impostazioni › Ricerca fonti (Wikipedia è gratuito e senza chiave).', 'validation')
+      if (!(await cloud.availability('cloud')).available && !(await cloud.availability('local')).available) {
+        throw new UserFacingError('Nessuna AI disponibile: attiva un’AI cloud o scegli un modello in Impostazioni › AI › AI integrata.', 'validation')
+      }
+      return aiAnswers.start(paniereId)
+    },
+    aiAnswersStatus: () => aiAnswers.status(),
+    aiAnswersCancel: () => aiAnswers.cancel(),
     paniereRuleAnswers: (paniereId, apply) => {
       if (typeof paniereId !== 'string') throw new UserFacingError('Scegli un paniere.', 'validation')
       service.getPaniere(paniereId)

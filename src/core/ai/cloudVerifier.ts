@@ -302,7 +302,40 @@ export function createCloudAi(deps: CloudDeps) {
     return null
   }
 
+  /**
+   * Una richiesta secondo le impostazioni AI: prima il cloud (se attivo, pronto e con consenso), poi l'AI locale.
+   * null se nessuna AI è disponibile.
+   */
+  async function chat(
+    system: string,
+    user: string,
+    signal: AbortSignal,
+    maxTokens = MAX_TOKENS
+  ): Promise<{ text: string; scope: AiScope; provider: string } | null> {
+    let lastError: unknown = null
+    for (const scope of ['cloud', 'local'] as const) {
+      if (!(await availability(scope)).available) continue
+      for (const p of usable(scope)) {
+        if (scope === 'local' && !(await localReachable(p))) continue
+        if (scope === 'cloud' && remainingToday() === 0) break
+        try {
+          const res = await call(p, system, user, signal, maxTokens)
+          if (scope === 'cloud') noteOverload(false)
+          if (res.refused || res.truncated) continue
+          return { text: res.text, scope, provider: p.name }
+        } catch (e) {
+          if (e instanceof AiCallError && e.kind === 'aborted') throw e
+          if (scope === 'cloud' && e instanceof AiCallError) noteOverload(e.kind === 'server')
+          lastError = e
+        }
+      }
+    }
+    if (lastError) throw lastError
+    return null
+  }
+
   return {
+    chat,
     localChat,
     verifier: makeVerifier('cloud'),
     localVerifier: makeVerifier('local'),

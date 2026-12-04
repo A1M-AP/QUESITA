@@ -1,13 +1,15 @@
 /**
  * Pagine di organizzazione: corsi, materie (con esami e panieri) e panieri.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { AiAnswersStatus } from '../../../shared/api'
 import type { Course, DeleteImpact, Exam, Subject } from '../../../core/model'
 import { call } from '../api'
 import { ExamModal, NameDescriptionModal, impactText } from '../components/forms'
 import {
   ConfirmDialog,
   EmptyState,
+  Modal,
   LoadState,
   PageHeader,
   Section,
@@ -510,6 +512,141 @@ function RuleAnswersButton({ paniereId, onDone }: { paniereId: string; onDone: (
   )
 }
 
+/**
+ * "Trova le risposte con l'AI": per le domande senza risposta cerca sul web (servizi di Ricerca fonti) e chiede
+ * all'AI la risposta esatta. Parte solo dopo la conferma, con avanzamento, annullamento ed elenco finale.
+ */
+function AiAnswersButton({ paniereId, onDone }: { paniereId: string; onDone: () => void }) {
+  const nav = useNav()
+  const info = useLoad(() => call('aiAnswersInfo', paniereId), [paniereId])
+  const [ask, setAsk] = useState(false)
+  const [job, setJob] = useState<AiAnswersStatus | null>(null)
+  const [show, setShow] = useState(false)
+  // Se una ricerca per questo paniere è già in corso (es. dopo aver cambiato pagina), la si mostra.
+  useEffect(() => {
+    void call('aiAnswersStatus').then((st) => {
+      if (st.paniereId === paniereId && (st.running || st.results.length)) setJob(st)
+    })
+  }, [paniereId])
+  useEffect(() => {
+    if (!job?.running) return
+    const t = setInterval(() => {
+      void call('aiAnswersStatus').then((st) => {
+        setJob(st)
+        if (!st.running) {
+          info.reload()
+          onDone()
+        }
+      })
+    }, 1000)
+    return () => clearInterval(t)
+  }, [job?.running])
+  const d = info.data
+  const running = job?.running && job.paniereId === paniereId
+  if (!d || (!d.missing && !running && !job?.results.length)) return null
+  return (
+    <>
+      <button className="btn" onClick={() => (running || job ? setShow(true) : setAsk(true))} title="Cerca sul web la risposta esatta delle domande senza risposta">
+        <Icon name={running ? 'loading' : 'ai'} className={running ? 'spin' : undefined} />
+        {running ? `Risposte con l’AI: ${job!.done} di ${job!.total}` : job?.results.length && !d.missing ? 'Risposte trovate dall’AI' : `Trova le risposte con l’AI (${d.missing})`}
+      </button>
+      <ConfirmDialog
+        open={ask}
+        title="Trovare le risposte con l’AI?"
+        message={
+          <>
+            <p>
+              {plural(d.missing, 'domanda è', 'domande sono')} senza risposta. Per {d.perRun === 1 ? 'questa domanda' : `le prime ${d.perRun}`}{' '}
+              QUESITA cerca il testo sul web e chiede all’AI di scegliere la risposta esatta in base ai risultati.
+            </p>
+            <ul className="small">
+              <li>
+                Ricerca: {d.search.length ? d.search.join(' e ') : <strong>nessun servizio attivo</strong>} ({d.searchesLeft} ricerche ancora disponibili oggi;
+                ne serve una per domanda).
+              </li>
+              <li>
+                AI: {d.ai ? (d.ai.scope === 'cloud' ? `${d.ai.reason} (cloud: il testo delle domande e i risultati vengono inviati al servizio)` : 'AI locale, i dati restano sul computer') : <strong>nessuna AI disponibile</strong>}
+                {d.cost !== null && ` · costo stimato circa ${d.cost.toFixed(2)} $`}.
+              </li>
+              <li>Le risposte trovate sono segnate come «trovate dall’AI, da controllare», con la fiducia e le fonti reali della ricerca. Quelle incerte restano senza risposta.</li>
+            </ul>
+            {!d.search.length && (
+              <p>
+                Attiva prima un servizio in <a href="#" onClick={(e) => { e.preventDefault(); setAsk(false); nav({ page: 'settings' }) }}>Impostazioni › Ricerca fonti</a>: Wikipedia è gratuito e senza chiave.
+              </p>
+            )}
+          </>
+        }
+        confirmLabel="Cerca le risposte"
+        onCancel={() => setAsk(false)}
+        onConfirm={async () => {
+          const st = await call('aiAnswersStart', paniereId)
+          setJob(st)
+          setAsk(false)
+          setShow(true)
+        }}
+      />
+      <Modal title="Risposte trovate dall’AI" open={show} onClose={() => setShow(false)} wide>
+        {job && (
+          <div className="modal-body">
+            <p>
+              {job.running ? (
+                <>
+                  <Icon name="loading" className="spin" /> Domanda {Math.min(job.done + 1, job.total)} di {job.total}…{' '}
+                </>
+              ) : job.cancelled ? (
+                'Ricerca annullata. '
+              ) : (
+                'Ricerca finita. '
+              )}
+              {plural(job.found, 'risposta trovata', 'risposte trovate')}, {plural(job.skipped, 'domanda', 'domande')} senza una risposta sicura
+              {job.provider && ` · ${job.provider}`}.
+            </p>
+            {job.message && <p className="error-text">{job.message}</p>}
+            {job.results.length > 0 && (
+              <ul className="ai-answers">
+                {job.results.map((r) => (
+                  <li key={r.questionId}>
+                    <a href="#" onClick={(e) => { e.preventDefault(); setShow(false); nav({ page: 'question', id: r.questionId }) }}>{r.text}</a>
+                    <div>
+                      <strong>{r.answer}</strong> <span className="muted small">fiducia {Math.round(r.confidence * 100)}%</span>
+                    </div>
+                    <div className="muted small">
+                      {r.sources.length
+                        ? r.sources.map((s, i) => (
+                            <span key={s.url}>
+                              {i > 0 && ' · '}
+                              <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
+                            </span>
+                          ))
+                        : 'Nessuna fonte della ricerca la conferma: si basa sulle conoscenze del modello.'}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <div className="modal-actions">
+          {job?.running && (
+            <button className="btn btn-danger" onClick={() => void call('aiAnswersCancel')}><Icon name="stop" />
+              Ferma
+            </button>
+          )}
+          {!job?.running && d.missing > 0 && (
+            <button className="btn" onClick={() => { setShow(false); setAsk(true) }}><Icon name="ai" />
+              Cerca le altre ({d.missing})
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={() => setShow(false)}><Icon name="close" />
+            Chiudi
+          </button>
+        </div>
+      </Modal>
+    </>
+  )
+}
+
 export function PanierePage({ id }: { id: string }) {
   const nav = useNav()
   const toast = useToast()
@@ -545,6 +682,7 @@ export function PanierePage({ id }: { id: string }) {
                   Revisione
                 </button>
 <RuleAnswersButton paniereId={p.id} onDone={() => questions.reload()} />
+                <AiAnswersButton paniereId={p.id} onDone={() => questions.reload()} />
 <ExportMenu paniereId={p.id} />
                 <button className="btn" onClick={() => setEditPaniere(true)}><Icon name="edit" />
                   Modifica

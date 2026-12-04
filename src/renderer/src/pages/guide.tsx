@@ -225,6 +225,13 @@ const SECTIONS: GuideSection[] = [
           chiave). Con “Usa come fonte” il risultato (titolo, indirizzo e anteprima reali) entra tra le fonti della revisione. Apri
           sempre la pagina e controlla che confermi la risposta.
         </p>
+        <p>
+          Per un paniere <strong>senza risposte</strong>, nella pagina del paniere c’è <strong>Trova le risposte con l’AI</strong>: per ogni
+          domanda senza risposta (fino a 50 per volta) QUESITA cerca il testo con gli stessi servizi e chiede all’AI (prima il cloud, se
+          attivo, poi l’AI locale) di scegliere la risposta esatta in base ai risultati. Le risposte trovate sono segnate come «trovate
+          dall’AI, da controllare», con la fiducia e i link reali della ricerca; quelle incerte restano senza risposta. Puoi fermare la
+          ricerca in qualsiasi momento.
+        </p>
       </>
     )
   },

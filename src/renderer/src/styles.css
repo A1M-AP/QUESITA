@@ -3220,3 +3220,21 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .builtin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .dash-grid .widget-bar { flex-wrap: wrap; row-gap: 0; }
 .dash-grid .widget-name { flex: 1 1 110px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Elenco delle risposte trovate dall'AI */
+.ai-answers {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+}
+.ai-answers li {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 4px;
+}

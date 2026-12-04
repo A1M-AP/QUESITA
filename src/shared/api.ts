@@ -188,6 +188,12 @@ export interface AppMethods {
    * Con apply = true toglie quelle risposte (le domande tornano senza risposta).
    */
   paniereRuleAnswers(paniereId: string, apply: boolean): { count: number; removed: number }
+  /** Domande senza risposta del paniere, servizi di ricerca attivi e AI disponibile, prima di "Trova le risposte con l'AI". */
+  aiAnswersInfo(paniereId: string): Promise<AiAnswersInfo>
+  /** Avvia la ricerca delle risposte con l'AI (in background). */
+  aiAnswersStart(paniereId: string): Promise<AiAnswersStatus>
+  aiAnswersStatus(): AiAnswersStatus
+  aiAnswersCancel(): void
   /** Accoda per l'AI le domande non ancora valutate dall'AI o dall'utente. */
   aiVerifyPending(): Promise<number>
 
@@ -233,6 +239,31 @@ export interface ApiError {
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError }
 
 export const IPC_CHANNEL = 'quesita:call'
+
+export interface AiAnswersInfo {
+  missing: number
+  perRun: number
+  /** Servizi di ricerca attivi (nomi). */
+  search: string[]
+  /** Dove andrà la richiesta: AI cloud (nome del provider) o locale; null se nessuna AI è disponibile. */
+  ai: { scope: 'cloud' | 'local'; reason: string } | null
+  /** Stima del costo per l'AI cloud, se nota. */
+  cost: number | null
+  searchesLeft: number
+}
+
+export interface AiAnswersStatus {
+  running: boolean
+  paniereId: string | null
+  total: number
+  done: number
+  found: number
+  skipped: number
+  cancelled: boolean
+  message: string
+  provider: string
+  results: Array<{ questionId: string; text: string; answer: string; confidence: number; sources: Array<{ title: string; url: string }> }>
+}
 
 export interface SearchStatus {
   settings: SearchSettings

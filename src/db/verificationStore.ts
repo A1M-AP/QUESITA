@@ -58,6 +58,13 @@ export class SqliteVerificationStore implements VerificationStore {
       : []
   }
 
+  /** Aggiunge (o sostituisce, se ha lo stesso codice) una segnalazione sulla domanda. */
+  setImportFlag(questionId: Id, flag: ImportFlag): void {
+    const flags = this.getImportFlags(questionId).filter((f) => f.code !== flag.code)
+    flags.push(flag)
+    this.db.prepare('UPDATE questions SET import_flags = ? WHERE id = ?').run(JSON.stringify(flags), questionId)
+  }
+
   setQuestionState(questionId: Id, state: VerificationState): void {
     this.db.prepare('UPDATE questions SET verification_status = ? WHERE id = ?').run(state, questionId)
   }

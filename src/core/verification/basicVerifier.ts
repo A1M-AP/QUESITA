@@ -13,7 +13,8 @@ const FLAG_FINDINGS: Record<string, string> = {
   solution_mismatch: 'Il file delle soluzioni non coincideva con le opzioni del paniere.',
   key_ambiguous: 'La chiave delle risposte del documento era ambigua.',
   answer_text_unmatched: 'La risposta indicata non corrispondeva a nessuna opzione.',
-  estimated_split: 'Il confine tra domanda e risposta è stato stimato durante l’importazione.'
+  estimated_split: 'Il confine tra domanda e risposta è stato stimato durante l’importazione.',
+  answer_from_ai: 'La risposta è stata trovata dall’AI con una ricerca sul web, non viene dal materiale del corso: controllala.'
 }
 
 export function basicCheck(input: VerificationInput): VerifierOutput {
