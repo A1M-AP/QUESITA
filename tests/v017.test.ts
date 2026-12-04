@@ -108,3 +108,22 @@ describe('risposte trovate dall’AI', () => {
     expect(slow.status()).toMatchObject({ cancelled: true, found: 0 })
   })
 })
+
+describe('ricerca su Wikipedia', () => {
+  it('header solo ASCII e nuovo tentativo con le parole chiave quando la frase intera non trova nulla', async () => {
+    const { USER_AGENT, searchWikipedia, keywordQuery } = await import('../src/core/search/service')
+    expect(USER_AGENT).toMatch(/^[\x20-\x7e]*$/)
+    expect(keywordQuery('Quale funzione aziendale ha il compito di definire la politica per la sicurezza?')).toBe('funzione aziendale compito definire politica sicurezza')
+    const seen: string[] = []
+    const fake = (async (url: string, init: RequestInit) => {
+      for (const v of Object.values(init.headers as Record<string, string>)) expect(v).toMatch(/^[\x20-\x7e]*$/)
+      const q = new URL(url).searchParams.get('srsearch')!
+      seen.push(q)
+      const hit = q.split(' ').length <= 6
+      return new Response(JSON.stringify({ query: { search: hit ? [{ title: 'Politica per la sicurezza', snippet: 'La <b>politica</b>' }] : [] } }), { status: 200 })
+    }) as unknown as typeof fetch
+    const r = await searchWikipedia('Quale funzione aziendale ha il compito di definire la politica per la sicurezza?', 'it', fake, AbortSignal.timeout(1000))
+    expect(seen).toHaveLength(2)
+    expect(r[0]).toMatchObject({ title: 'Politica per la sicurezza', snippet: 'La politica', url: 'https://it.wikipedia.org/wiki/Politica_per_la_sicurezza' })
+  })
+})

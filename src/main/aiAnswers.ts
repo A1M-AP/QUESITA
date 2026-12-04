@@ -54,7 +54,13 @@ export function createAiAnswers(deps: AiAnswersDeps) {
       try {
         let results: SearchResult[] = []
         try {
-          results = (await deps.search(answerQuery(q))).results.slice(0, 8)
+          const found = await deps.search(answerQuery(q))
+          // Tutti i servizi hanno dato errore: senza ricerca non si va avanti.
+          if (found.results.length === 0 && found.errors.length > 0) {
+            status.message = `La ricerca sul web non funziona: ${found.errors.join('; ')}`
+            break
+          }
+          results = found.results.slice(0, 8)
         } catch (e) {
           // Limite giornaliero, offline, nessun servizio: inutile continuare.
           if (e instanceof UserFacingError) {

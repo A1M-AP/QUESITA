@@ -46,7 +46,8 @@ export interface SearchResult {
   snippet: string
 }
 
-const USER_AGENT = 'QUESITA/desktop (app di studio; ricerca avviata dall’utente)'
+// Solo caratteri ASCII: i valori degli header HTTP non possono contenere lettere accentate o apostrofi tipografici.
+export const USER_AGENT = 'QUESITA/desktop (study app; search started by the user)'
 
 /** Testo semplice da un'anteprima HTML (i servizi evidenziano i termini con tag). */
 export function plainText(html: string): string {
@@ -99,7 +100,37 @@ async function getJson(fetchImpl: typeof fetch, url: string, headers: Record<str
   }
 }
 
+const STOP_WORDS = new Set(
+  'il lo la i gli le un uno una di del dello della dei degli delle da dal dallo dalla dai dagli dalle a al allo alla ai agli alle in nel nello nella nei negli nelle con su sul sullo sulla sui sugli sulle per tra fra e ed o od che chi cui non si è sono come quale quali quando dove cosa perché più meno anche ma se essere viene vengono deve devono può possono questo questa questi queste quello quella sua suo loro tutti tutte seguenti seguente'.split(' ')
+)
+
+/** Parole chiave della domanda: la ricerca di Wikipedia richiede tutte le parole, quindi una frase intera spesso non trova nulla. */
+export function keywordQuery(text: string, max = 6): string {
+  const words = text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^[a-z]+'/, ''))
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w))
+  const seen = new Set<string>()
+  const unique = words.filter((w) => (seen.has(w) ? false : (seen.add(w), true)))
+  // Le parole più lunghe sono di solito le più significative; l'ordine originale si conserva.
+  const keep = new Set([...unique].sort((a, b) => b.length - a.length).slice(0, max))
+  return unique.filter((w) => keep.has(w)).join(' ')
+}
+
 export async function searchWikipedia(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
+  const first = await wikipediaQuery(query, lang, fetchImpl, signal)
+  if (first.length > 0) return first
+  const short = keywordQuery(query)
+  if (!short || short === query.toLowerCase()) return first
+  const second = await wikipediaQuery(short, lang, fetchImpl, signal)
+  if (second.length > 0) return second
+  const shorter = keywordQuery(query, 3)
+  return shorter && shorter !== short ? wikipediaQuery(shorter, lang, fetchImpl, signal) : second
+}
+
+async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
   const base = `https://${lang}.wikipedia.org`
   const params = new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '6', format: 'json', utf8: '1' })
   const body = (await getJson(fetchImpl, `${base}/w/api.php?${params}`, { 'user-agent': USER_AGENT }, signal)) as {
