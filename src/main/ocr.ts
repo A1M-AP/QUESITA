@@ -22,6 +22,22 @@ export function ocrTextToLines(text: string): string[] {
     .filter(Boolean)
 }
 
+const START_TIMEOUT_MS = 60_000
+const PAGE_TIMEOUT_MS = 120_000
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/** Il primo fra il risultato, l'errore del worker e il tempo massimo. */
+function race<T>(p: Promise<T>, failed: Promise<never>, ms: number, timeoutMessage: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(timeoutMessage)), ms)
+  })
+  return Promise.race([p, failed, timeout]).finally(() => clearTimeout(timer))
+}
+
 export interface OcrProgress {
   done: number
   total: number
@@ -42,10 +58,27 @@ export async function ocrPdfPages(
   const { createWorker, OEM } = await import('tesseract.js')
   const task = pdfjs.getDocument({ data: data.slice(), verbosity: 0, disableFontFace: true })
   const doc = await task.promise
-  const worker = await createWorker('ita', OEM.LSTM_ONLY, {
-    langPath: italianDataDir(),
-    gzip: true,
-    cacheMethod: 'none'
+  // Se il worker di Tesseract fallisce (file mancante, memoria) createWorker non risponde più:
+  // l'errore del worker e un tempo massimo interrompono l'attesa con un messaggio chiaro.
+  let workerError: ((e: Error) => void) | null = null
+  const failed = new Promise<never>((_, reject) => {
+    workerError = reject
+  })
+  failed.catch(() => {})
+  const fail = (e: unknown) => workerError?.(new Error(`Il riconoscimento del testo (OCR) non è riuscito: ${errorText(e)}`))
+  const worker = await race(
+    createWorker('ita', OEM.LSTM_ONLY, {
+      langPath: italianDataDir(),
+      gzip: true,
+      cacheMethod: 'none',
+      errorHandler: fail
+    }),
+    failed,
+    START_TIMEOUT_MS,
+    "Il motore OCR non si è avviato entro un minuto. Riprova o importa un PDF con testo selezionabile."
+  ).catch(async (e) => {
+    await task.destroy().catch(() => {})
+    throw e
   })
   try {
     let done = 0
@@ -63,7 +96,12 @@ export async function ocrPdfPages(
       const png = target.canvas.toBuffer('image/png')
       factory.destroy(target)
       page.cleanup()
-      const { data: result } = await worker.recognize(png)
+      const { data: result } = await race(
+        worker.recognize(png),
+        failed,
+        PAGE_TIMEOUT_MS,
+        `L'OCR della pagina ${n} non ha risposto entro due minuti. Riprova o importa un PDF con testo selezionabile.`
+      )
       out.set(n, ocrTextToLines(result.text))
       done++
       opts.onProgress?.({ done, total: pages.length })

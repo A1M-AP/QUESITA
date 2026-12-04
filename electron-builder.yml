@@ -14,10 +14,8 @@ files:
   - "!**/node_modules/@node-llama-cpp/mac-*/**"
   - "!**/node_modules/@node-llama-cpp/win-arm64/**"
   - "!**/node_modules/node-llama-cpp/llama/**"
-  # OCR: solo le varianti LSTM di Tesseract e il modello italiano compatto (4.0.0_best_int).
-  - "!**/node_modules/tesseract.js-core/tesseract-core.{js,wasm,wasm.js}"
-  - "!**/node_modules/tesseract.js-core/tesseract-core-simd.{js,wasm,wasm.js}"
-  - "!**/node_modules/tesseract.js-core/tesseract-core-relaxedsimd.{js,wasm,wasm.js}"
+  # OCR: il modello italiano compatto (4.0.0_best_int). Tutte le varianti di tesseract.js-core restano:
+  # tesseract.js 7.0.0 in Node carica sempre quelle senza "-lstm" (il parametro oem arriva come booleano).
   - "!**/node_modules/@tesseract.js-data/ita/4.0.0/**"
   - "!**/node_modules/@napi-rs/canvas-linux-*/**"
   - "!**/node_modules/@napi-rs/canvas-darwin-*/**"

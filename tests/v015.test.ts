@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { joinWrappedLines, parseDocumentText, withoutAnswerRule } from '../src/core/import/textParser'
 import { mergeSolutions } from '../src/core/import/solutions'
@@ -161,6 +162,15 @@ describe('PDF: pagine corte a una colonna', () => {
   })
 })
 
+/** Attende che la condizione sia vera (al massimo 5 secondi), invece di un'attesa fissa. */
+async function until(check: () => boolean | Promise<boolean>, ms = 5000): Promise<void> {
+  const end = Date.now() + ms
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error('condizione non raggiunta in tempo')
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
 describe('AI integrata: download', () => {
   it('riprende un download interrotto chiedendo solo la parte mancante, e lo segnala come ripristinabile', async () => {
     const { mkdtempSync, writeFileSync, rmSync, existsSync } = await import('node:fs')
@@ -186,14 +196,14 @@ describe('AI integrata: download', () => {
       })
       expect((await ai.status()).partials).toEqual([{ file: rec.file, bytes: 10 }])
       ai.startDownload(rec.id, () => undefined)
-      await new Promise((r) => setTimeout(r, 50))
+      await until(async () => Boolean((await ai.status()).download?.error))
       expect(seen[0]).toEqual({ Range: 'bytes=10-' })
       // Interrotto per un errore di rete: la parte scaricata resta.
       expect((await ai.status()).download?.error).toMatch(/riprendere/)
       expect(existsSync(join(dir, `${rec.file}.part`))).toBe(true)
       fail = false
       ai.startDownload(rec.id, () => undefined)
-      await new Promise((r) => setTimeout(r, 50))
+      await until(async () => seen.length > 1 && !existsSync(join(dir, `${rec.file}.part`)))
       expect(seen[1]).toEqual({ Range: 'bytes=10-' })
       // 13 byte non sono il file atteso: il file parziale viene scartato.
       expect(existsSync(join(dir, `${rec.file}.part`))).toBe(false)
@@ -266,7 +276,7 @@ describe('AI locale in importazione', () => {
 describe('PDF scansionati (OCR)', () => {
   it('legge le domande da una pagina senza testo selezionabile', async () => {
     const { readImportFile } = await import('../src/main/importFiles')
-    const r = await readImportFile(new URL('./fixtures/scansione-ocr.pdf', import.meta.url).pathname)
+    const r = await readImportFile(fileURLToPath(new URL('./fixtures/scansione-ocr.pdf', import.meta.url)))
     expect(r.candidates.map((c) => c.text)).toEqual([
       'Qual è la capitale d’Italia?'.replace('’', "'"),
       'Quanti giorni ha una settimana?',
