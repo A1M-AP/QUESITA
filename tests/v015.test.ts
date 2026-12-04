@@ -361,3 +361,29 @@ describe('layout del PDF: elenchi dentro le opzioni e tabelle nelle risposte', (
     expect(c.originalAnswerText).toMatch(/^SVC LinearSVC/)
   })
 })
+
+describe('righe che sembrano "Risposta:" ma non lo sono', () => {
+  it('codice "r = …" e testo "soluzione. …" restano nella risposta aperta', () => {
+    const rows: Array<[number, string, string]> = [
+      [57, 'f2', 'PARTE B – Domande a risposta aperta'],
+      [57, 'f5', 'DOMANDA 01 Spiega il concetto di composizione di oggetti.'],
+      [59, 'f4', 'La composizione modella relazioni "ha-un":'],
+      [69, 'f11', 'class Rettangolo: pass'],
+      [69, 'f11', 'r = Rettangolo()'],
+      [57, 'f5', 'DOMANDA 02 Che cosa sono i vettori di supporto?'],
+      [59, 'f4', 'Rimuovere un punto che non è vettore di supporto non modifica affatto la'],
+      [59, 'f4', 'soluzione. I vettori di supporto definiscono il modello.'],
+      [57, 'f5', 'DOMANDA 03 Domanda con etichetta?'],
+      [59, 'f4', 'Risposta: sì']
+    ]
+    const d = parseDocumentText([{ page: 1, lines: rows.map((r) => r[2]), meta: rows.map((r) => ({ x: r[0], font: r[1] })) }] as never)
+    expect(d.candidates.map((c) => c.text)).toEqual([
+      'Spiega il concetto di composizione di oggetti.',
+      'Che cosa sono i vettori di supporto?',
+      'Domanda con etichetta?'
+    ])
+    expect(d.candidates[0]!.originalAnswerText).toMatch(/r = Rettangolo\(\)$/)
+    expect(d.candidates[1]!.originalAnswerText).toMatch(/^Rimuovere.*soluzione\. I vettori/s)
+    expect(d.candidates[2]!.originalAnswerText).toBe('sì')
+  })
+})

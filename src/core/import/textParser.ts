@@ -48,6 +48,16 @@ const QUESTION_RE =
 const OPTION_RE = new RegExp(String.raw`^(${MARK})?\s*\(?([a-zA-Z])\s*[.):\]–-]\s*(${MARK})?\s*(.+)$`)
 const TRAILING_MARK_RE = /\s*(?:\((?:corretta|esatta|giusta|risposta corretta)\)|\[(?:corretta|esatta)\]|✓|✔|☑|\*)\s*$/i
 const ANSWER_LINE_RE = /^(?:risposta(?:\s+(?:corretta|esatta|giusta))?|soluzione|sol\.?|answer|r)\s*[:.=–-]\s*(.+)$/i
+/**
+ * Riga "Risposta: …": l'etichetta inizia con la maiuscola e, tranne "Sol.", non è seguita da un punto.
+ * Così "r = Rettangolo()" (codice) o "soluzione. I vettori…" (testo che va a capo) restano testo.
+ */
+function answerLine(line: string): RegExpExecArray | null {
+  const m = ANSWER_LINE_RE.exec(line)
+  if (!m || !/^[A-Z]/.test(line)) return null
+  if (/^(?:risposta(?:\s+\S+)?|soluzione|answer|r)\s*\./i.test(line)) return null
+  return m
+}
 const EXPLANATION_RE = /^(?:spiegazione|motivazione|commento)\s*:\s*(.*)$/i
 const SECTION_RE = /^(lezione|capitolo|modulo|unit[àa]|sezione)\s+(\d{1,4})\b(.*)$/i
 const PART_RE = /^parte\s+[a-z](?:\s*[–\-:.]|\s*$)/i
@@ -124,7 +134,7 @@ interface Draft {
 const looksStructural = (l: string) =>
   QUESTION_RE.test(l) ||
   OPTION_RE.test(l) ||
-  ANSWER_LINE_RE.test(l) ||
+  answerLine(l) !== null ||
   SECTION_RE.test(l) ||
   PART_RE.test(l) ||
   EXPLANATION_RE.test(l) ||
@@ -469,7 +479,7 @@ export function parseDocumentText(rawPages: PageText[]): ParsedDocument {
         cur.state = 'explanation'
         return
       }
-      const ans = ANSWER_LINE_RE.exec(line)
+      const ans = answerLine(line)
       if (ans && cur.answerLine === null && cur.state !== 'explanation') {
         cur.answerLine = ans[1]!.trim()
         cur.state = 'answer'
