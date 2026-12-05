@@ -112,7 +112,15 @@ export function keywordQuery(text: string, max = 6): string {
     .map((w) => w.replace(/^[\p{L}]+'/u, '').replace(/^[.'-]+|[.'-]+$/g, ''))
     .filter(Boolean)
   // Sigle e termini tecnici (OHSAS, 18001, E.M.A.S., ISO) valgono più delle parole comuni.
-  const technical = (w: string) => /\d/.test(w) || (/^[\p{Lu}.]{2,}$/u.test(w) && w.replace(/\./g, '').length >= 2)
+  // Testo scritto tutto in maiuscolo (es. "SISTEMA DI GESTIONE"): le parole non sono sigle.
+  const upper = tokens.filter((w) => /^[\p{Lu}.]+$/u.test(w) && /\p{L}/u.test(w)).length
+  const shouting = upper >= 3 && upper / tokens.length > 0.5
+  const technical = (w: string) => {
+    if (/\d/.test(w)) return true
+    if (shouting || !/^[\p{Lu}.]{2,}$/u.test(w)) return false
+    const bare = w.replace(/\./g, '')
+    return !STOP_WORDS.has(bare.toLowerCase()) && (bare.length >= 3 || w.includes('.'))
+  }
   const score = (w: string) => (technical(w) ? 100 : 0) + w.length
   const seen = new Set<string>()
   const unique: string[] = []
@@ -130,7 +138,7 @@ export function keywordQuery(text: string, max = 6): string {
 
 export async function searchWikipedia(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
   // La frase intera porta spesso risultati fuori tema: si cercano le parole chiave, poi le 3 più significative.
-  const tries = [...new Set([keywordQuery(query, 5), keywordQuery(query, 3), keywordQuery(query, 2)].filter((q) => q.length >= 3))]
+  const tries = [...new Set([keywordQuery(query, 5), keywordQuery(query, 3)].filter((q) => q.length >= 3))]
   if (tries.length === 0) tries.push(query)
   let out: SearchResult[] = []
   for (const [i, q] of tries.entries()) {

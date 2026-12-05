@@ -64,7 +64,9 @@ describe('risposte trovate dall’AI', () => {
         provider: 'AI integrata'
       }),
       onSaved: (ids) => (onSaved = ids),
-      log: { info: () => undefined, error: () => undefined }
+      log: { info: () => undefined, error: () => undefined },
+      pauseMs: 0,
+      slowDownMs: 0
     })
     expect(ai.info('p')).toEqual({ missing: 2, perRun: 2 })
     ai.start('p')
@@ -88,7 +90,9 @@ describe('risposte trovate dall’AI', () => {
       },
       chat: async () => null,
       onSaved: () => undefined,
-      log: { info: () => undefined, error: () => undefined }
+      log: { info: () => undefined, error: () => undefined },
+      pauseMs: 0,
+      slowDownMs: 0
     })
     stop.start('p')
     while (stop.status().running) await new Promise((r) => setTimeout(r, 5))
@@ -103,7 +107,9 @@ describe('risposte trovate dall’AI', () => {
       chat: (_s, _u, signal) =>
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('annullata')))),
       onSaved: () => undefined,
-      log: { info: () => undefined, error: () => undefined }
+      log: { info: () => undefined, error: () => undefined },
+      pauseMs: 0,
+      slowDownMs: 0
     })
     slow.start('p')
     slow.cancel()
@@ -137,5 +143,24 @@ describe('parole chiave per la ricerca', () => {
     expect(keywordQuery('Nei sistemi OHSAS 18001 la direzione deve dimostrare il suo impegno mediante:', 3)).toBe('OHSAS 18001 dimostrare')
     expect(keywordQuery("Che cos'è l'E.M.A.S. ?", 3)).toBe('EMAS')
     expect(keywordQuery('Un SGA secondo la norma ISO 14001 prevede:', 3)).toBe('SGA ISO 14001')
+  })
+})
+
+describe('parole chiave e fonti più severe', () => {
+  it('il testo in maiuscolo non diventa sigla e una fonte deve contenere 2 parole dell’opzione', async () => {
+    const { keywordQuery } = await import('../src/core/search/service')
+    expect(keywordQuery('Quale definizione approssima meglio un SISTEMA DI GESTIONE?', 5)).not.toMatch(/\bDI\b/)
+    expect(keywordQuery('Quale dei seguenti NON è un principio della qualità?', 5)).not.toMatch(/\bNON\b/)
+    const q = { kind: 'multiple_choice' as const, text: 'Cos’è EMAS?', options: ['Un regolamento europeo volontario', 'Una città', 'Un wrestler'].map((t) => ({ text: t, isOriginalCorrect: false })), originalAnswerText: '' }
+    const res = [
+      { provider: 'wikipedia' as const, title: 'La Spezia', url: 'https://it.wikipedia.org/wiki/La_Spezia', snippet: 'comune europeo' },
+      { provider: 'wikipedia' as const, title: 'EMAS', url: 'https://it.wikipedia.org/wiki/EMAS', snippet: 'regolamento europeo di adesione volontaria' }
+    ]
+    const one = parseFoundAnswer('{"risposta":["A"],"fonti":[1],"fiducia":0.95}', q, res)
+    expect(one?.sources).toEqual([])
+    expect(one?.confidence).toBe(0.6)
+    const two = parseFoundAnswer('{"risposta":["A"],"fonti":[1,2],"fiducia":0.95}', q, res)
+    expect(two?.sources.map((s) => s.title)).toEqual(['EMAS'])
+    expect(two?.confidence).toBe(0.95)
   })
 })

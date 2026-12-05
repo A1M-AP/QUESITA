@@ -15,6 +15,8 @@ export const ANSWER_FLAG = 'answer_from_ai'
 export const MAX_AI_ANSWERS = 50
 /** Sotto questa fiducia la proposta non viene salvata. */
 export const MIN_CONFIDENCE = 0.7
+/** Fiducia massima indicata per una risposta senza fonti pertinenti (resta salvata, ma come più incerta). */
+export const NO_SOURCE_CONFIDENCE = 0.6
 
 export interface AnswerQuestion {
   kind: 'multiple_choice' | 'open'
@@ -108,28 +110,53 @@ export function parseFoundAnswer(raw: string, q: AnswerQuestion, results: Search
     if (letters.length === 0 || letters.some((l) => !/^[A-Z]$/.test(l))) return null
     const correct = [...new Set(letters.map((l) => l.charCodeAt(0) - 65))].sort((x, y) => x - y)
     if (correct.some((i) => i >= q.options.length) || correct.length === q.options.length) return null
-    // Una fonte conta solo se parla davvero dell'opzione scelta: almeno una parola significativa in comune.
-    const words = correct.flatMap((i) => significantWords(q.options[i]!.text))
-    const sources =
-      words.length === 0
-        ? cited
-        : cited.filter((r) => {
-            const hay = `${r.title} ${r.snippet}`.toLowerCase()
-            return words.some((w) => hay.includes(w))
-          })
-    return { ...base, sources, correct, text: '' }
+    // Una fonte conta solo se parla davvero dell'opzione scelta: almeno 2 parole significative in comune
+    // (1 se l'opzione ne ha una sola).
+    const words = [
+      ...new Set(
+        correct.flatMap((i) => {
+          const w = significantWords(q.options[i]!.text)
+          // Opzione corta ("Roma"): conta la parola intera.
+          return w.length
+            ? w
+            : q.options[i]!.text.toLowerCase()
+                .split(/[^\p{L}\p{N}]+/u)
+                .filter((x) => x.length >= 3)
+        })
+      )
+    ]
+    const need = Math.min(2, words.length)
+    const sources = cited.filter((r) => {
+      const hay = `${r.title} ${r.snippet}`.toLowerCase()
+      return need > 0 && words.filter((w) => hay.includes(w)).length >= need
+    })
+    // Senza una fonte pertinente la risposta viene dalle sole conoscenze del modello: la fiducia indicata
+    // dal modello non è affidabile e viene limitata.
+    return {
+      ...base,
+      sources,
+      correct,
+      text: '',
+      confidence: sources.length ? base.confidence : Math.min(base.confidence, NO_SOURCE_CONFIDENCE)
+    }
   }
   const text = typeof a.risposta === 'string' ? a.risposta.trim().slice(0, 2000) : ''
   if (!text) return null
-  return { ...base, correct: [], text }
+  return { ...base, correct: [], text, confidence: cited.length ? base.confidence : Math.min(base.confidence, NO_SOURCE_CONFIDENCE) }
 }
 
 function significantWords(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length >= 4)
+    .filter((w) => w.length >= 5 && !COMMON.has(w))
 }
+
+const COMMON = new Set(
+  'della delle degli dello sono essere viene vengono deve devono quale quali questo questa quello quella tutti tutte anche sempre ogni altre altri nessuna nessuno risposte indicate'.split(
+    ' '
+  )
+)
 
 /** Nota salvata sulla domanda: fiducia, motivazione e fonti reali (titolo e indirizzo). */
 export function answerFlagMessage(f: FoundAnswer): string {

@@ -26,7 +26,17 @@ export interface AiAnswersDeps {
   chat: (system: string, user: string, signal: AbortSignal) => Promise<{ text: string; scope: 'cloud' | 'local'; provider: string } | null>
   onSaved: (ids: string[]) => void
   log: { info(m: string): void; error(m: string, e?: unknown): void }
+  /** Pausa fra le domande e attesa dopo un "troppe richieste" (modificabili nei test). */
+  pauseMs?: number
+  slowDownMs?: number
 }
+
+const wait = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve()
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true })
+  })
 
 const idle = (): AiAnswersStatus => ({
   running: false,
@@ -54,7 +64,18 @@ export function createAiAnswers(deps: AiAnswersDeps) {
       try {
         let results: SearchResult[] = []
         try {
-          const found = await deps.search(answerQuery(q))
+          let found: Awaited<ReturnType<AiAnswersDeps['search']>>
+          try {
+            found = await deps.search(answerQuery(q))
+          } catch (e) {
+            // Il servizio chiede di rallentare: si aspetta mezzo minuto e si riprova una volta.
+            if (!(e instanceof UserFacingError) || !/Limite di ricerche del servizio/.test(e.message)) throw e
+            status.message = 'Il servizio di ricerca chiede di rallentare: nuovo tentativo fra 30 secondi…'
+            await wait(deps.slowDownMs ?? 30_000, signal)
+            if (signal.aborted) break
+            status.message = ''
+            found = await deps.search(answerQuery(q))
+          }
           // Tutti i servizi hanno dato errore: senza ricerca non si va avanti.
           if (found.results.length === 0 && found.errors.length > 0) {
             status.message = `La ricerca sul web non funziona: ${found.errors.join('; ')}`
@@ -83,13 +104,22 @@ export function createAiAnswers(deps: AiAnswersDeps) {
           status.skipped++
         } else {
           deps.save(fresh, found)
-          deps.addFlag(fresh.id, { code: ANSWER_FLAG, message: answerFlagMessage(found), ...(found.correct.length === 1 ? { option: found.correct[0] } : {}) })
+          deps.addFlag(fresh.id, {
+            code: ANSWER_FLAG,
+            message: answerFlagMessage(found),
+            ...(found.correct.length === 1 ? { option: found.correct[0] } : {})
+          })
           saved.push(fresh.id)
           status.found++
           status.results.push({
             questionId: fresh.id,
             text: fresh.text.slice(0, 300),
-            answer: found.text || found.correct.map((i) => `${String.fromCharCode(65 + i)}) ${fresh.options[i]!.text}`).join(' · ').slice(0, 400),
+            answer:
+              found.text ||
+              found.correct
+                .map((i) => `${String.fromCharCode(65 + i)}) ${fresh.options[i]!.text}`)
+                .join(' · ')
+                .slice(0, 400),
             confidence: found.confidence,
             sources: found.sources.map((s) => ({ title: s.title, url: s.url }))
           })
@@ -100,6 +130,8 @@ export function createAiAnswers(deps: AiAnswersDeps) {
         status.skipped++
       }
       status.done++
+      // Una breve pausa fra le domande, per non superare i limiti del servizio di ricerca.
+      if (status.done < todo.length) await wait(deps.pauseMs ?? 1500, signal)
     }
     if (saved.length) deps.onSaved(saved)
     deps.log.info(`Risposte con l’AI: ${status.found} trovate, ${status.skipped} senza risposta sicura, ${status.done} di ${status.total}`)
