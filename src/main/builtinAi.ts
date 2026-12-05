@@ -8,14 +8,15 @@
  * - Nei log non finiscono mai prompt o risposte.
  */
 import { createReadStream, createWriteStream } from 'node:fs'
-import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ChatFn } from '../core/ai/adapters'
 import { AiCallError } from '../core/ai/adapters'
 import { UserFacingError } from '../core/errors'
-import { RECOMMENDED_MODELS, type BuiltinModelFile, type BuiltinStatus } from '../core/ai/builtinModels'
+import { type BuiltinModelFile, type BuiltinStatus, type CatalogModel } from '../core/ai/builtinModels'
+import { CATALOG_FILE, defaultCatalog, parseCatalog } from '../core/ai/modelCatalog'
 
 export { RECOMMENDED_MODELS, type BuiltinModelFile, type BuiltinStatus } from '../core/ai/builtinModels'
 
@@ -40,6 +41,8 @@ const safeFile = (name: string) => basename(name).replace(/[^\w.\-]+/g, '_').sli
 
 export function createBuiltinAi(deps: {
   dir: string
+  /** Cartella dei modelli usata prima (profilo utente), se diversa: i modelli si possono copiare da lì. */
+  previousDir?: string
   selected: () => string | null
   gpu: () => 'auto' | 'cpu'
   log: { info(m: string): void; error(m: string, e?: unknown): void }
@@ -59,20 +62,42 @@ export function createBuiltinAi(deps: {
   // Download annullati dall'utente (il file parziale si cancella); gli altri si possono riprendere.
   const cancelled = new WeakSet<object>()
 
-  async function list(): Promise<BuiltinModelFile[]> {
-    await mkdir(deps.dir, { recursive: true })
+  async function list(dir = deps.dir): Promise<BuiltinModelFile[]> {
+    if (dir === deps.dir) await mkdir(deps.dir, { recursive: true })
     const out: BuiltinModelFile[] = []
-    for (const f of await readdir(deps.dir)) {
+    for (const f of await readdir(dir).catch(() => [] as string[])) {
       if (extname(f).toLowerCase() !== '.gguf') continue
-      const s = await stat(join(deps.dir, f)).catch(() => null)
+      const s = await stat(join(dir, f)).catch(() => null)
       if (s?.isFile()) out.push({ file: f, bytes: s.size })
     }
     return out.sort((a, b) => a.file.localeCompare(b.file))
   }
 
-  async function partials(): Promise<Array<{ file: string; bytes: number }>> {
+  /** Modelli della cartella usata prima che non sono ancora nella cartella attuale. */
+  async function previous(current: BuiltinModelFile[]): Promise<BuiltinStatus['previous']> {
+    if (!deps.previousDir || deps.previousDir === deps.dir) return null
+    const files = (await list(deps.previousDir)).filter((m) => !current.some((c) => c.file.toLowerCase() === m.file.toLowerCase()))
+    return files.length ? { dir: deps.previousDir, files } : null
+  }
+  let copying = false
+  let copyError: string | null = null
+
+  const catalogPath = join(deps.dir, CATALOG_FILE)
+
+  /** Crea il file del catalogo se manca (con i modelli consigliati come esempio) e lo legge. */
+  async function catalog(): Promise<{ models: CatalogModel[]; problems: string[] }> {
+    await mkdir(deps.dir, { recursive: true })
+    let text = await readFile(catalogPath, 'utf8').catch(() => null)
+    if (text === null) {
+      text = defaultCatalog()
+      await writeFile(catalogPath, text, { flag: 'wx' }).catch(() => {})
+    }
+    return parseCatalog(text)
+  }
+
+  async function partials(models: CatalogModel[]): Promise<Array<{ file: string; bytes: number }>> {
     const out: Array<{ file: string; bytes: number }> = []
-    for (const r of RECOMMENDED_MODELS) {
+    for (const r of models) {
       const st = await stat(join(deps.dir, `${r.file}.part`)).catch(() => null)
       if (st?.isFile() && st.size > 0) out.push({ file: r.file, bytes: st.size })
     }
@@ -164,16 +189,25 @@ export function createBuiltinAi(deps: {
     list,
     unload,
 
+    catalogPath,
+
     async status(): Promise<BuiltinStatus> {
+      const cat = await catalog()
+      const models = await list()
       return {
-        models: await list(),
+        models,
+        previous: copying ? null : await previous(models),
+        copying,
+        copyError,
         selected: deps.selected(),
         engine,
         engineError,
         gpu: llama ? (llama.gpu || null) : null,
         download: download ? { id: download.id, file: download.file, received: download.received, total: download.total, error: download.error, done: download.done } : null,
-        recommended: RECOMMENDED_MODELS,
-        partials: await partials()
+        recommended: cat.models,
+        partials: await partials(cat.models),
+        dir: deps.dir,
+        catalog: { path: catalogPath, problems: cat.problems }
       }
     },
 
@@ -182,6 +216,29 @@ export function createBuiltinAi(deps: {
       const file = deps.selected()
       if (!file || engine === 'error') return false
       return !!(await stat(join(deps.dir, safeFile(file))).catch(() => null))
+    },
+
+    /** Copia nella cartella attuale i modelli della cartella usata prima (la copia originale resta). */
+    async copyPrevious(): Promise<number> {
+      if (copying) throw new UserFacingError('La copia dei modelli è già in corso.', 'conflict')
+      const prev = await previous(await list())
+      if (!prev) return 0
+      copying = true
+      copyError = null
+      try {
+        for (const m of prev.files) {
+          const dest = join(deps.dir, safeFile(m.file))
+          await copyFile(join(prev.dir, m.file), `${dest}.part`)
+          await rename(`${dest}.part`, dest)
+        }
+        deps.log.info(`AI integrata: copiati ${prev.files.length} modelli dalla cartella precedente`)
+        return prev.files.length
+      } catch (e) {
+        copyError = `Copia dei modelli non riuscita: ${e instanceof Error ? e.message.slice(0, 160) : 'errore'}. Controlla lo spazio libero sul disco.`
+        throw e
+      } finally {
+        copying = false
+      }
     },
 
     /** Copia nella cartella dei modelli un file .gguf scelto dall'utente. */
@@ -198,9 +255,9 @@ export function createBuiltinAi(deps: {
       return name
     },
 
-    /** Scarica un modello consigliato; il progresso si legge con status(). */
-    startDownload(id: string, onDone: (file: string) => void) {
-      const rec = RECOMMENDED_MODELS.find((m) => m.id === id)
+    /** Scarica un modello del catalogo; il progresso si legge con status(). */
+    async startDownload(id: string, onDone: (file: string) => void) {
+      const rec = (await catalog()).models.find((m) => m.id === id)
       if (!rec) throw new UserFacingError('Modello non trovato.', 'validation')
       if (download && !download.done && !download.error) throw new UserFacingError('C’è già un download in corso.', 'conflict')
       const controller = new AbortController()
@@ -213,14 +270,17 @@ export function createBuiltinAi(deps: {
           await mkdir(deps.dir, { recursive: true })
           // Un download interrotto riprende da dove era arrivato (richiesta "Range").
           const have = (await stat(part).catch(() => null))?.size ?? 0
-          const resume = have > 0 && have < rec.bytes
+          const resume = have > 0 && (rec.bytes === 0 || have < rec.bytes)
           const res = await deps.fetch(rec.url, {
             signal: controller.signal,
             ...(resume ? { headers: { Range: `bytes=${have}-` } } : {})
           })
           const partial = resume && res.status === 206
           if (!(res.ok || partial) || !res.body) throw new Error(`HTTP ${res.status}`)
-          d.total = rec.bytes
+          // Voce aggiunta a mano senza dimensione: si usa quella dichiarata dal server.
+          const length = Number(res.headers.get('content-length')) || 0
+          d.total = rec.bytes || (partial ? have + length : length)
+          if (d.total > MAX_MODEL_BYTES) throw new Error('file troppo grande')
           d.received = partial ? have : 0
           const body = Readable.fromWeb(res.body as never)
           body.on('data', (chunk: Buffer) => {
@@ -228,7 +288,7 @@ export function createBuiltinAi(deps: {
           })
           await pipeline(body, createWriteStream(part, { flags: partial ? 'a' : 'w' }), { signal: controller.signal })
           const size = (await stat(part)).size
-          if (size !== rec.bytes || !(await isGguf(part))) {
+          if ((rec.bytes && size !== rec.bytes) || size < 1024 * 1024 || !(await isGguf(part))) {
             await rm(part, { force: true }).catch(() => {})
             throw new Error('file incompleto o diverso da quello atteso')
           }

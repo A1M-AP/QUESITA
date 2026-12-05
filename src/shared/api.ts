@@ -130,6 +130,12 @@ export interface AppMethods {
   /** AI integrata (modello .gguf eseguito dentro l'app). */
   builtinAiStatus(): Promise<BuiltinStatus>
   builtinAiChooseFile(): Promise<BuiltinStatus | null>
+  /** Apre in Esplora file la cartella dei modelli (creandola se manca). */
+  builtinAiOpenFolder(): Promise<void>
+  /** Apre nel programma predefinito il file del catalogo dei modelli (JSON modificabile a mano). */
+  builtinAiOpenCatalog(): Promise<void>
+  /** Copia i modelli dalla cartella usata prima (profilo utente) alla cartella dati attuale. */
+  builtinAiCopyPrevious(): Promise<BuiltinStatus>
   builtinAiDownload(id: string): Promise<BuiltinStatus>
   builtinAiCancelDownload(): Promise<BuiltinStatus>
   builtinAiSelect(file: string | null): Promise<BuiltinStatus>

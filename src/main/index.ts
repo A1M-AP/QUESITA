@@ -66,6 +66,8 @@ const paths = resolveDataPaths({
 // Cache e dati di Chromium restano nella cartella dati, mai accanto all'exe.
 app.setPath('userData', join(paths.root, 'electron'))
 const log = createLogger(paths.logs)
+if (paths.copiedFrom) log.info(`Versione portatile: dati copiati dal profilo utente in ${paths.root}`)
+if (paths.portableFallback) log.info(`Versione portatile: la cartella accanto all'exe non è scrivibile, si usa il profilo utente`)
 
 // Una sola istanza alla volta, per non aprire lo stesso database due volte.
 if (!app.requestSingleInstanceLock()) {
@@ -171,6 +173,7 @@ function registerIpc(result: OpenResult): void {
   const secrets = createSecretStore(paths.secrets, { allowWeakBackend: !app.isPackaged })
   builtin = createBuiltinAi({
     dir: paths.models,
+    previousDir: join(app.getPath('appData'), 'QUESITA', 'modelli-ai'),
     selected: () => settings.get().builtinAiModel,
     gpu: () => settings.get().builtinAiGpu,
     log,
@@ -697,6 +700,22 @@ function registerIpc(result: OpenResult): void {
     aiTestProvider: (id) => ai.testProvider(id),
     aiListModels: (id) => ai.listModels(id),
     builtinAiStatus: () => builtinAi.status(),
+    builtinAiOpenFolder: async () => {
+      await mkdir(paths.models, { recursive: true })
+      const err = await shell.openPath(paths.models)
+      if (err) throw new UserFacingError(`Impossibile aprire la cartella dei modelli: ${err}`, 'not_found')
+    },
+    builtinAiCopyPrevious: async () => {
+      // La copia (anche diversi GB) continua in background; l'avanzamento si vede dallo stato.
+      void builtinAi.copyPrevious().catch((e) => log.error('AI integrata: copia dei modelli non riuscita', e))
+      await new Promise((r) => setTimeout(r, 50))
+      return builtinAi.status()
+    },
+    builtinAiOpenCatalog: async () => {
+      await builtinAi.status()
+      const err = await shell.openPath(builtinAi.catalogPath)
+      if (err) throw new UserFacingError(`Impossibile aprire il catalogo dei modelli: ${err}`, 'not_found')
+    },
     builtinAiChooseFile: async () => {
       const choice = await askOpen({ title: 'Scegli un modello AI (.gguf)', properties: ['openFile'], filters: [{ name: 'Modello GGUF', extensions: ['gguf'] }] })
       if (choice.canceled || !choice.filePaths[0]) return null
@@ -706,7 +725,7 @@ function registerIpc(result: OpenResult): void {
     },
     builtinAiDownload: async (id) => {
       if (settings.get().offlineMode) throw new UserFacingError('Modalità offline attiva: il download è disattivato.', 'validation')
-      builtinAi.startDownload(String(id), (file) => {
+      await builtinAi.startDownload(String(id), (file) => {
         if (!settings.get().builtinAiModel) settings.update({ builtinAiModel: file })
       })
       return builtinAi.status()

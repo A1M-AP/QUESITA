@@ -22,6 +22,19 @@ export const RECOMMENDED_MODELS = [
   }
 ] as const
 
+/** Modello che si può scaricare: consigliato da QUESITA o aggiunto dall'utente nel catalogo. */
+export interface CatalogModel {
+  id: string
+  name: string
+  note: string
+  file: string
+  url: string
+  /** Dimensione esatta attesa; 0 se non indicata (voci aggiunte a mano). */
+  bytes: number
+  license: string
+  custom: boolean
+}
+
 export interface BuiltinModelFile {
   file: string
   bytes: number
@@ -36,8 +49,17 @@ export interface BuiltinStatus {
   /** Scheda video usata ("vulkan", "cuda"…) oppure null se solo processore. */
   gpu: string | null
   download: { id: string; file: string; received: number; total: number; error: string | null; done: boolean } | null
-  recommended: typeof RECOMMENDED_MODELS
+  recommended: CatalogModel[]
+  /** File del catalogo dei modelli (modificabile a mano) e problemi trovati leggendolo. */
+  catalog: { path: string; problems: string[] }
   /** Download interrotti che si possono riprendere: file e byte già scaricati. */
   partials: Array<{ file: string; bytes: number }>
+  /** Cartella dei modelli: si possono aggiungere file .gguf anche copiandoli qui a mano. */
+  dir: string
+  /** Modelli rimasti nella cartella usata prima (profilo utente) e non ancora copiati qui. */
+  previous: { dir: string; files: BuiltinModelFile[] } | null
+  /** Copia dei modelli dalla cartella precedente in corso. */
+  copying: boolean
+  copyError: string | null
 }
 

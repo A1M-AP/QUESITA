@@ -481,10 +481,10 @@ function BuiltinAiPanel() {
   }, [load])
   const downloading = !!st?.download && !st.download.done && !st.download.error
   useEffect(() => {
-    if (!downloading && st?.engine !== 'loading') return
+    if (!downloading && st?.engine !== 'loading' && !st?.copying) return
     const id = setInterval(() => void load(), 1000)
     return () => clearInterval(id)
-  }, [downloading, st?.engine, load])
+  }, [downloading, st?.engine, st?.copying, load])
   const run = async (fn: () => Promise<BuiltinStatus | null>, ok?: string) => {
     setBusy(true)
     try {
@@ -500,7 +500,7 @@ function BuiltinAiPanel() {
   if (!st) return null
   const d = st.download
   return (
-    <div className="panel builtin-ai">
+    <div className="panel builtin-ai" id="settings-builtin-ai">
       <div className="builtin-head">
         <div>
           <strong>AI integrata</strong>
@@ -552,7 +552,7 @@ function BuiltinAiPanel() {
       {d && !d.done && (
         <div className="builtin-download">
           <p className="small">
-            {d.error ? d.error : `Download di ${d.file}: ${gb(d.received)} di ${gb(d.total)}`}
+            {d.error ? d.error : `Download di ${d.file}: ${gb(d.received)}${d.total ? ` di ${gb(d.total)}` : ''}`}
           </p>
           {!d.error && (
             <>
@@ -574,14 +574,18 @@ function BuiltinAiPanel() {
           .map((r) => (
             <div key={r.id} className="builtin-rec">
               <div>
-                <strong>{r.name}</strong> <span className="muted small">· {gb(r.bytes)} · licenza {r.license}</span>
+                <strong>{r.name}</strong>{' '}
+                <span className="muted small">
+                  {r.bytes ? `· ${gb(r.bytes)} ` : ''}· licenza {r.license}
+                  {r.custom ? ' · dal tuo catalogo' : ''}
+                </span>
                 <p className="muted small">{r.note}</p>
               </div>
               <button className="btn btn-small" disabled={busy || downloading} onClick={() => void run(() => call('builtinAiDownload', r.id), 'Download avviato')}>
                 <Icon name="download" size={16} />
                 {(() => {
                   const part = st.partials.find((x) => x.file === r.file)
-                  return part ? `Riprendi (${gb(part.bytes)} di ${gb(r.bytes)})` : 'Scarica'
+                  return part ? `Riprendi (${gb(part.bytes)}${r.bytes ? ` di ${gb(r.bytes)}` : ''})` : 'Scarica'
                 })()}
               </button>
             </div>
@@ -612,10 +616,90 @@ function BuiltinAiPanel() {
           )}
         </div>
         {test && <p className="muted small">{test}</p>}
-        <p className="muted small">
-          I modelli si scaricano da Hugging Face (file ufficiali) e vengono salvati nella cartella dati di QUESITA, nella sottocartella
-          «modelli-ai». Puoi usare anche altri modelli in formato GGUF.
-        </p>
+      </div>
+
+      {(st.previous || st.copying || st.copyError) && (
+        <div className={`banner ${st.copyError ? 'banner-error' : 'banner-info'} small models-previous`} role="status">
+          {st.copying ? (
+            <span>Copia dei modelli nella nuova cartella in corso… (un modello di qualche GB richiede circa un minuto)</span>
+          ) : st.copyError ? (
+            <span>{st.copyError}</span>
+          ) : st.previous ? (
+            <>
+              <span>
+                Nella cartella usata prima (<code>{st.previous.dir}</code>) ci sono {st.previous.files.length === 1 ? 'un modello' : `${st.previous.files.length} modelli`} (
+                {st.previous.files.map((m) => `${m.file.replace(/\.gguf$/i, '')}, ${gb(m.bytes)}`).join('; ')}). Copiali qui per usarli senza
+                riscaricarli: l’originale resta dov’è.
+              </span>
+              <button className="btn btn-small btn-primary" disabled={busy} onClick={() => void run(() => call('builtinAiCopyPrevious'))}>
+                <Icon name="download" size={16} />
+                Copia qui
+              </button>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      <div className="models-folder" id="settings-models-folder">
+        <div className="models-folder-icon" aria-hidden="true">
+          <Icon name="folder" size={22} />
+        </div>
+        <div className="models-folder-body">
+          <strong>Cartella dei modelli</strong>
+          <code className="path-chip" title={st.dir}>
+            {st.dir}
+          </code>
+          <p className="muted small">
+            Qui ci sono i file dei modelli (formato .gguf). Per aggiungerne uno a mano copialo in questa cartella e premi «Aggiorna
+            l’elenco»: comparirà tra i modelli da scegliere. I modelli consigliati si scaricano da Hugging Face (file ufficiali).
+          </p>
+          <div className="builtin-actions">
+            <button
+              className="btn btn-small btn-primary"
+              onClick={() => call('builtinAiOpenFolder').catch((e) => toast(errorMessage(e), 'error'))}
+            >
+              <Icon name="folder" size={16} />
+              Apri la cartella
+            </button>
+            <button
+              className="btn btn-small"
+              onClick={async () => {
+                await navigator.clipboard.writeText(st.dir).catch(() => undefined)
+                toast('Percorso copiato')
+              }}
+            >
+              <Icon name="paperclip" size={16} />
+              Copia il percorso
+            </button>
+            <button className="btn btn-small" disabled={busy} onClick={() => void run(() => call('builtinAiStatus'), 'Elenco aggiornato')}>
+              <Icon name="repeat" size={16} />
+              Aggiorna l’elenco
+            </button>
+          </div>
+          <div className="models-catalog">
+            <div>
+              <strong className="small">Catalogo dei modelli da scaricare</strong>
+              <p className="muted small">
+                Il file <code>{st.catalog.path.split(/[\\/]/).pop()}</code> nella stessa cartella elenca i modelli proposti per il download.
+                Aprilo con un editor di testo per aggiungerne altri (nome, file .gguf, indirizzo https): le istruzioni sono nel file.
+              </p>
+            </div>
+            <button className="btn btn-small" onClick={() => call('builtinAiOpenCatalog').catch((e) => toast(errorMessage(e), 'error'))}>
+              <Icon name="edit" size={16} />
+              Apri il catalogo
+            </button>
+          </div>
+          {st.catalog.problems.length > 0 && (
+            <div className="banner banner-warn small catalog-problems">
+              Alcune voci del catalogo non sono valide e sono state ignorate:
+              <ul>
+                {st.catalog.problems.slice(0, 5).map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -71,6 +71,9 @@ const EXTRA_COMMANDS: Command[] = [
   { label: 'Nuovo impegno o webinar', hint: 'Calendario', icon: 'calendarAdd', keywords: 'agenda evento webinar lezione', route: { page: 'calendar' } },
   { label: 'Importa domande', hint: 'PDF o CSV', icon: 'upload', keywords: 'file pdf csv', route: { page: 'import' } },
   { label: 'Copie di sicurezza', hint: 'Impostazioni', icon: 'backup', keywords: 'backup ripristino onedrive', route: { page: 'settings', section: 'backup' } },
+  { label: 'Modelli AI: cartella e catalogo', hint: 'Impostazioni', icon: 'folder', keywords: 'gguf modelli aggiungere manualmente qwen', route: { page: 'settings', section: 'modelli' } },
+  { label: 'Intelligenza artificiale', hint: 'Impostazioni', icon: 'ai', keywords: 'provider chiave cloud locale', route: { page: 'settings', section: 'ai' } },
+  { label: 'Cartella dati', hint: 'Impostazioni', icon: 'disk', keywords: 'portatile dati percorso', route: { page: 'settings', section: 'dati' } },
   { label: 'Guida', hint: 'F1', icon: 'help', keywords: 'aiuto help', route: { page: 'guide' } },
   { label: 'Informazioni su QUESITA', hint: 'Impostazioni', icon: 'info', keywords: 'versione info about novità', route: { page: 'settings', section: 'info' } },
   { label: 'Impostazioni', icon: 'settings', keywords: 'opzioni tema voce promemoria', route: { page: 'settings' } }
