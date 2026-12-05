@@ -71,7 +71,7 @@ function VoiceCheck() {
           questa voce.
         </p>
       ) : (
-        <div className="banner banner-warn" role="status">
+        <div className="banner banner-warn banner-stack" role="status">
           <p>
             <strong>Nessuna voce italiana su questo computer.</strong> Le domande vengono lette con una voce{' '}
             {voices.length ? `${voices[0]!.lang.startsWith('en') ? 'inglese' : 'straniera'}` : 'non disponibile'}, quindi con l’accento
@@ -410,674 +410,683 @@ export function SettingsPage({ onThemeChange, section }: { onThemeChange: (t: Ap
 
   return (
     <>
-      <PageHeader
-        title="Impostazioni"
-        subtitle="Tutto QUESITA a portata di mano: scegli una categoria o cerca un’impostazione."
-        icon="settings"
-        tone="muted"
-        help="dati"
-      />
+      <div className="settings-page">
+        <PageHeader
+          title="Impostazioni"
+          subtitle="Tutto QUESITA a portata di mano: scegli una categoria o cerca un’impostazione."
+          icon="settings"
+          tone="muted"
+          help="dati"
+        />
 
-      <div className="settings-overview" aria-label="Riepilogo">
-        <button type="button" className="ov-tile" onClick={() => go('generale', 'settings-theme')}>
-          <span className="ov-icon ov-violet">
-            <Icon
-              name={
-                settings.data?.theme === 'dark'
-                  ? 'moon'
-                  : settings.data?.theme === 'light'
-                    ? 'sun'
-                    : settings.data?.theme === 'contrast'
-                      ? 'contrast'
-                      : 'monitor'
-              }
-              size={20}
-            />
-          </span>
-          <span className="ov-text">
-            <span className="ov-label">Tema</span>
-            <span className="ov-value">{settings.data ? THEME_LABEL[settings.data.theme] : '…'}</span>
-          </span>
-        </button>
-        <button type="button" className="ov-tile" onClick={() => go('ai', 'settings-builtin-ai')}>
-          <span className="ov-icon ov-blue">
-            <Icon name="ai" size={20} />
-          </span>
-          <span className="ov-text">
-            <span className="ov-label">AI integrata</span>
-            <span className="ov-value">
-              {info.data ? (info.data.builtinAi.model ? info.data.builtinAi.model.replace(/\.gguf$/i, '') : 'Nessun modello') : '…'}
+        <div className="settings-overview" aria-label="Riepilogo">
+          <button type="button" className="ov-tile" onClick={() => go('generale', 'settings-theme')}>
+            <span className="ov-icon ov-violet">
+              <Icon
+                name={
+                  settings.data?.theme === 'dark'
+                    ? 'moon'
+                    : settings.data?.theme === 'light'
+                      ? 'sun'
+                      : settings.data?.theme === 'contrast'
+                        ? 'contrast'
+                        : 'monitor'
+                }
+                size={20}
+              />
             </span>
-          </span>
-        </button>
-        <button type="button" className="ov-tile" onClick={() => go('dati', 'settings-data')}>
-          <span className="ov-icon ov-green">
-            <Icon name="disk" size={20} />
-          </span>
-          <span className="ov-text">
-            <span className="ov-label">Dati</span>
-            <span className="ov-value">
-              {info.data
-                ? info.data.paths.mode === 'portable-accanto-exe'
-                  ? 'Accanto all’app (portatile)'
-                  : info.data.paths.mode === 'variabile-ambiente'
-                    ? 'Cartella personalizzata'
-                    : 'Profilo utente'
-                : '…'}
+            <span className="ov-text">
+              <span className="ov-label">Tema</span>
+              <span className="ov-value">{settings.data ? THEME_LABEL[settings.data.theme] : '…'}</span>
             </span>
-          </span>
-        </button>
-        <button type="button" className="ov-tile" onClick={() => go('dati', 'settings-backup')}>
-          <span className="ov-icon ov-amber">
-            <Icon name="backup" size={20} />
-          </span>
-          <span className="ov-text">
-            <span className="ov-label">Ultima copia</span>
-            <span className="ov-value">
-              {backups.data ? (backups.data[0] ? formatDateTime(backups.data[0].createdAt) : 'Nessuna') : '…'}
+          </button>
+          <button type="button" className="ov-tile" onClick={() => go('ai', 'settings-builtin-ai')}>
+            <span className="ov-icon ov-blue">
+              <Icon name="ai" size={20} />
             </span>
-          </span>
-        </button>
-        <button type="button" className="ov-tile" onClick={() => go('info')}>
-          <span className="ov-icon ov-slate">
-            <BrandMark size={20} />
-          </span>
-          <span className="ov-text">
-            <span className="ov-label">Versione</span>
-            <span className="ov-value">{info.data ? `QUESITA ${info.data.version}` : '…'}</span>
-          </span>
-        </button>
-      </div>
+            <span className="ov-text">
+              <span className="ov-label">AI integrata</span>
+              <span className="ov-value">
+                {info.data ? (info.data.builtinAi.model ? info.data.builtinAi.model.replace(/\.gguf$/i, '') : 'Nessun modello') : '…'}
+              </span>
+            </span>
+          </button>
+          <button type="button" className="ov-tile" onClick={() => go('dati', 'settings-data')}>
+            <span className="ov-icon ov-green">
+              <Icon name="disk" size={20} />
+            </span>
+            <span className="ov-text">
+              <span className="ov-label">Dati</span>
+              <span className="ov-value">
+                {info.data
+                  ? info.data.paths.mode === 'portable-accanto-exe'
+                    ? 'Portatile, accanto all’app'
+                    : info.data.paths.mode === 'variabile-ambiente'
+                      ? 'Personalizzata'
+                      : 'Profilo utente'
+                  : '…'}
+              </span>
+            </span>
+          </button>
+          <button type="button" className="ov-tile" onClick={() => go('dati', 'settings-backup')}>
+            <span className="ov-icon ov-amber">
+              <Icon name="backup" size={20} />
+            </span>
+            <span className="ov-text">
+              <span className="ov-label">Ultima copia</span>
+              <span className="ov-value">
+                {backups.data ? (backups.data[0] ? formatDateTime(backups.data[0].createdAt) : 'Nessuna') : '…'}
+              </span>
+            </span>
+          </button>
+          <button type="button" className="ov-tile" onClick={() => go('info')}>
+            <span className="ov-icon ov-slate">
+              <BrandMark size={20} />
+            </span>
+            <span className="ov-text">
+              <span className="ov-label">Versione</span>
+              <span className="ov-value">{info.data ? info.data.version : '…'}</span>
+            </span>
+          </button>
+        </div>
 
-      <div className="settings-layout">
-        <nav className="settings-nav" aria-label="Categorie delle impostazioni">
-          <div className="settings-search">
-            <Icon name="search" size={16} />
-            <input
-              type="search"
-              placeholder="Cerca un’impostazione…"
-              aria-label="Cerca un’impostazione"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && results[0]) go(results[0].cat, results[0].anchor)
-                if (e.key === 'Escape') setQuery('')
-              }}
-            />
-          </div>
-          {query.trim() ? (
-            results.length ? (
-              <ul className="settings-results">
-                {results.map((r) => (
-                  <li key={r.label}>
-                    <button type="button" onClick={() => go(r.cat, r.anchor)}>
-                      <Icon name={CATEGORIES.find((c) => c.id === r.cat)!.icon} size={16} />
-                      <span>
-                        <span className="sr-label">{r.label}</span>
-                        <span className="sr-cat">{CATEGORIES.find((c) => c.id === r.cat)!.label}</span>
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label="Categorie delle impostazioni">
+            <div className="settings-search">
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                placeholder="Cerca un’impostazione…"
+                aria-label="Cerca un’impostazione"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && results[0]) go(results[0].cat, results[0].anchor)
+                  if (e.key === 'Escape') setQuery('')
+                }}
+              />
+            </div>
+            {query.trim() ? (
+              results.length ? (
+                <ul className="settings-results">
+                  {results.map((r) => (
+                    <li key={r.label}>
+                      <button type="button" onClick={() => go(r.cat, r.anchor)}>
+                        <Icon name={CATEGORIES.find((c) => c.id === r.cat)!.icon} size={16} />
+                        <span>
+                          <span className="sr-label">{r.label}</span>
+                          <span className="sr-cat">{CATEGORIES.find((c) => c.id === r.cat)!.label}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small settings-noresult">Nessuna impostazione trovata.</p>
+              )
+            ) : (
+              <ul className="settings-cats">
+                {CATEGORIES.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className={cat === c.id ? 'active' : ''}
+                      aria-current={cat === c.id ? 'page' : undefined}
+                      onClick={() => go(c.id)}
+                    >
+                      <span className="sc-icon">
+                        <Icon name={c.icon} size={18} />
+                      </span>
+                      <span className="sc-text">
+                        <span className="sc-label">{c.label}</span>
+                        <span className="sc-hint">{c.hint}</span>
                       </span>
                     </button>
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="muted small settings-noresult">Nessuna impostazione trovata.</p>
-            )
-          ) : (
-            <ul className="settings-cats">
-              {CATEGORIES.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    className={cat === c.id ? 'active' : ''}
-                    aria-current={cat === c.id ? 'page' : undefined}
-                    onClick={() => go(c.id)}
-                  >
-                    <span className="sc-icon">
-                      <Icon name={c.icon} size={18} />
-                    </span>
-                    <span className="sc-text">
-                      <span className="sc-label">{c.label}</span>
-                      <span className="sc-hint">{c.hint}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </nav>
+            )}
+          </nav>
 
-        <div className="settings-content">
-          {cat === 'generale' && (
-            <>
-              <div id="settings-theme" />
-              <Section title="Aspetto" icon="eye">
-                <LoadState state={settings}>
-                  {(s) => (
-                    <fieldset className="theme-picker">
-                      <legend>Tema</legend>
-                      {(
-                        [
-                          ['system', 'Come il sistema', 'monitor'],
-                          ['light', 'Chiaro', 'sun'],
-                          ['dark', 'Scuro', 'moon'],
-                          ['contrast', 'Alto contrasto', 'contrast']
-                        ] as const
-                      ).map(([value, label, icon]) => (
-                        <label key={value} className={`theme-card theme-card-${value}${s.theme === value ? ' active' : ''}`}>
-                          <input type="radio" name="theme" checked={s.theme === value} onChange={() => update({ theme: value })} />
-                          <span className="theme-preview" aria-hidden="true">
-                            <span className="tp-side" />
-                            <span className="tp-body">
-                              <span className="tp-line" />
-                              <span className="tp-line short" />
-                            </span>
-                          </span>
-                          <span className="theme-card-label">
-                            <Icon name={icon} size={16} />
-                            {label}
-                          </span>
-                        </label>
-                      ))}
-                    </fieldset>
-                  )}
-                </LoadState>
-              </Section>
-
-              <div id="settings-reminders" />
-              <Section title="Promemoria" icon="bell">
-                <LoadState state={settings}>
-                  {(st) => (
-                    <div className="settings-block">
-                      <label className="checkbox">
-                        <input
-                          type="checkbox"
-                          checked={st.examReminders}
-                          onChange={(e) => void update({ examReminders: e.target.checked })}
-                        />
-                        Mostra una notifica di Windows per gli esami in arrivo e per gli impegni del giorno
-                      </label>
-                      <div className="chip-row" role="group" aria-label="Giorni prima dell’esame">
-                        <span className="muted small">Avvisami</span>
-                        {[14, 7, 3, 1, 0].map((d) => {
-                          const on = st.reminderDays.includes(d)
-                          return (
-                            <button
-                              key={d}
-                              type="button"
-                              className={`chip${on ? ' chip-on' : ''}`}
-                              aria-pressed={on}
-                              disabled={!st.examReminders || (!on && st.reminderDays.length >= 6)}
-                              onClick={() =>
-                                void update({
-                                  reminderDays: on ? st.reminderDays.filter((x) => x !== d) : [...st.reminderDays, d].sort((a, b) => b - a)
-                                })
-                              }
-                            >
-                              {d === 0 ? 'il giorno stesso' : d === 1 ? '1 giorno prima' : `${d} giorni prima`}
-                            </button>
-                          )
-                        })}
-                      </div>
-                      <p className="muted small">
-                        Le notifiche compaiono mentre QUESITA è aperta (anche ridotta a icona). Ogni avviso viene mostrato una sola volta.
-                        Per webinar e impegni puoi scegliere un anticipo (per esempio 15 minuti prima) direttamente nell’impegno.
-                      </p>
-                    </div>
-                  )}
-                </LoadState>
-              </Section>
-
-              <div id="settings-import" />
-              <Section title="Importazione" icon="upload">
-                <LoadState state={settings}>
-                  {(st) => (
-                    <div className="settings-block">
-                      <fieldset className="kind-switch">
-                        <legend>
-                          Quando un file dice che la risposta esatta è sempre nella stessa posizione (es. «la risposta A è sempre quella
-                          esatta»)
-                        </legend>
+          <div className="settings-content">
+            {cat === 'generale' && (
+              <>
+                <div id="settings-theme" />
+                <Section title="Aspetto" icon="eye">
+                  <LoadState state={settings}>
+                    {(s) => (
+                      <fieldset className="theme-picker">
+                        <legend>Tema</legend>
                         {(
                           [
-                            ['ask', 'Chiedimelo ogni volta'],
-                            ['auto', 'Applicala da sola'],
-                            ['never', 'Non applicarla mai']
+                            ['system', 'Come il sistema', 'monitor'],
+                            ['light', 'Chiaro', 'sun'],
+                            ['dark', 'Scuro', 'moon'],
+                            ['contrast', 'Alto contrasto', 'contrast']
                           ] as const
-                        ).map(([v, label]) => (
-                          <label key={v} className={`chip${st.answerRuleMode === v ? ' chip-active' : ''}`}>
-                            <input
-                              type="radio"
-                              name="answer-rule"
-                              checked={st.answerRuleMode === v}
-                              onChange={() => void update({ answerRuleMode: v })}
-                            />
-                            {label}
+                        ).map(([value, label, icon]) => (
+                          <label key={value} className={`theme-card theme-card-${value}${s.theme === value ? ' active' : ''}`}>
+                            <input type="radio" name="theme" checked={s.theme === value} onChange={() => update({ theme: value })} />
+                            <span className="theme-preview" aria-hidden="true">
+                              <span className="tp-side" />
+                              <span className="tp-body">
+                                <span className="tp-line" />
+                                <span className="tp-line short" />
+                              </span>
+                            </span>
+                            <span className="theme-card-label">
+                              <Icon name={icon} size={16} />
+                              {label}
+                            </span>
                           </label>
                         ))}
                       </fieldset>
-                      <p className="muted small">
-                        Vale per le banche dati dei concorsi. Nei file che non lo dichiarano la regola non si applica mai da sola;
-                        nell’anteprima puoi sempre attivarla o toglierla a mano.
-                      </p>
-                    </div>
-                  )}
-                </LoadState>
-              </Section>
+                    )}
+                  </LoadState>
+                </Section>
 
-              <div id="settings-voice" />
-              <Section title="Lettura ad alta voce" icon="volume">
-                <VoiceCheck />
-              </Section>
-            </>
-          )}
-
-          {cat === 'dati' && (
-            <>
-              <div id="settings-data" />
-              <Section title="Dati locali" icon="disk">
-                <LoadState state={info}>
-                  {(i) => (
-                    <>
-                      <p>
-                        Tutti i dati sono salvati solo su questo computer, separati dal programma: sostituire o aggiornare l’exe non li
-                        cancella.
-                      </p>
-                      <dl className="kv">
-                        <dt>Cartella dati</dt>
-                        <dd>
-                          <code>{i.paths.root}</code>
-                        </dd>
-                        <dt>Modalità</dt>
-                        <dd>{MODE_LABEL[i.paths.mode]}</dd>
-                        <dt>Database</dt>
-                        <dd>
-                          <code>{i.paths.database}</code>
-                        </dd>
-                        <dt>Versione</dt>
-                        <dd>
-                          QUESITA {i.version} · schema dati v{i.schemaVersion}
-                        </dd>
-                      </dl>
-                      {i.paths.copiedFrom && (
-                        <p className="banner banner-info" role="status">
-                          <Icon name="ok" /> Versione portatile: al primo avvio i dati che avevi in <code>{i.paths.copiedFrom}</code> sono
-                          stati copiati in questa cartella, accanto all’app. La copia originale non è stata toccata. I modelli AI (file
-                          molto grandi) si possono copiare da Impostazioni › Intelligenza artificiale.
+                <div id="settings-reminders" />
+                <Section title="Promemoria" icon="bell">
+                  <LoadState state={settings}>
+                    {(st) => (
+                      <div className="settings-block">
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={st.examReminders}
+                            onChange={(e) => void update({ examReminders: e.target.checked })}
+                          />
+                          Mostra una notifica di Windows per gli esami in arrivo e per gli impegni del giorno
+                        </label>
+                        <div className="chip-row" role="group" aria-label="Giorni prima dell’esame">
+                          <span className="muted small">Avvisami</span>
+                          {[14, 7, 3, 1, 0].map((d) => {
+                            const on = st.reminderDays.includes(d)
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                className={`chip${on ? ' chip-on' : ''}`}
+                                aria-pressed={on}
+                                disabled={!st.examReminders || (!on && st.reminderDays.length >= 6)}
+                                onClick={() =>
+                                  void update({
+                                    reminderDays: on
+                                      ? st.reminderDays.filter((x) => x !== d)
+                                      : [...st.reminderDays, d].sort((a, b) => b - a)
+                                  })
+                                }
+                              >
+                                {d === 0 ? 'il giorno stesso' : d === 1 ? '1 giorno prima' : `${d} giorni prima`}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        <p className="muted small">
+                          Le notifiche compaiono mentre QUESITA è aperta (anche ridotta a icona). Ogni avviso viene mostrato una sola volta.
+                          Per webinar e impegni puoi scegliere un anticipo (per esempio 15 minuti prima) direttamente nell’impegno.
                         </p>
-                      )}
-                      {i.paths.portableFallback && (
-                        <p className="banner banner-warn" role="status">
-                          Non è stato possibile creare la cartella dati accanto all’app (<code>{i.paths.portableFallback}</code>): forse il
-                          disco è protetto da scrittura. QUESITA usa la cartella del profilo utente.
-                        </p>
-                      )}
-                      {i.lastOperation && (
-                        <p className={`banner ${i.lastOperation.error ? 'banner-error' : 'banner-info'}`} role="status">
-                          {i.lastOperation.error
-                            ? `L’operazione non è riuscita: ${i.lastOperation.error}. I dati precedenti non sono stati modificati.`
-                            : i.lastOperation.action === 'restore'
-                              ? 'Copia ripristinata.'
-                              : 'Tutti i dati sono stati cancellati.'}
-                          {i.lastOperation.safetyBackup && (
-                            <>
-                              {' '}
-                              Lo stato precedente è salvato in <code>{i.lastOperation.safetyBackup}</code>.
-                            </>
-                          )}
-                        </p>
-                      )}
-                      {i.preMigrationBackup && (
-                        <p className="banner banner-info">
-                          I dati sono stati aggiornati al nuovo schema. Copia precedente salvata in <code>{i.preMigrationBackup}</code>.
-                        </p>
-                      )}
-                      <div className="actions">
-                        <button className="btn" onClick={() => call('openDataFolder').catch((e) => toast(errorMessage(e), 'error'))}>
-                          <Icon name="folder" />
-                          Apri la cartella dati
-                        </button>
                       </div>
-                    </>
-                  )}
-                </LoadState>
-              </Section>
+                    )}
+                  </LoadState>
+                </Section>
 
-              <div id="settings-backup" />
-              <Section
-                title="Copie di sicurezza"
-                icon="backup"
-                actions={
-                  <>
+                <div id="settings-import" />
+                <Section title="Importazione" icon="upload">
+                  <LoadState state={settings}>
+                    {(st) => (
+                      <div className="settings-block">
+                        <fieldset className="kind-switch">
+                          <legend>
+                            Quando un file dice che la risposta esatta è sempre nella stessa posizione (es. «la risposta A è sempre quella
+                            esatta»)
+                          </legend>
+                          {(
+                            [
+                              ['ask', 'Chiedimelo ogni volta'],
+                              ['auto', 'Applicala da sola'],
+                              ['never', 'Non applicarla mai']
+                            ] as const
+                          ).map(([v, label]) => (
+                            <label key={v} className={`chip${st.answerRuleMode === v ? ' chip-active' : ''}`}>
+                              <input
+                                type="radio"
+                                name="answer-rule"
+                                checked={st.answerRuleMode === v}
+                                onChange={() => void update({ answerRuleMode: v })}
+                              />
+                              {label}
+                            </label>
+                          ))}
+                        </fieldset>
+                        <p className="muted small">
+                          Vale per le banche dati dei concorsi. Nei file che non lo dichiarano la regola non si applica mai da sola;
+                          nell’anteprima puoi sempre attivarla o toglierla a mano.
+                        </p>
+                      </div>
+                    )}
+                  </LoadState>
+                </Section>
+
+                <div id="settings-voice" />
+                <Section title="Lettura ad alta voce" icon="volume">
+                  <VoiceCheck />
+                </Section>
+              </>
+            )}
+
+            {cat === 'dati' && (
+              <>
+                <div id="settings-data" />
+                <Section title="Dati locali" icon="disk">
+                  <LoadState state={info}>
+                    {(i) => (
+                      <>
+                        <p>
+                          Tutti i dati sono salvati solo su questo computer, separati dal programma: sostituire o aggiornare l’exe non li
+                          cancella.
+                        </p>
+                        <dl className="kv">
+                          <dt>Cartella dati</dt>
+                          <dd>
+                            <code>{i.paths.root}</code>
+                          </dd>
+                          <dt>Modalità</dt>
+                          <dd>{MODE_LABEL[i.paths.mode]}</dd>
+                          <dt>Database</dt>
+                          <dd>
+                            <code>{i.paths.database}</code>
+                          </dd>
+                          <dt>Versione</dt>
+                          <dd>
+                            QUESITA {i.version} · schema dati v{i.schemaVersion}
+                          </dd>
+                        </dl>
+                        {i.paths.copiedFrom && (
+                          <p className="banner banner-info" role="status">
+                            <Icon name="ok" /> Versione portatile: al primo avvio i dati che avevi in <code>{i.paths.copiedFrom}</code> sono
+                            stati copiati in questa cartella, accanto all’app. La copia originale non è stata toccata. I modelli AI (file
+                            molto grandi) si possono copiare da Impostazioni › Intelligenza artificiale.
+                          </p>
+                        )}
+                        {i.paths.portableFallback && (
+                          <p className="banner banner-warn" role="status">
+                            Non è stato possibile creare la cartella dati accanto all’app (<code>{i.paths.portableFallback}</code>): forse
+                            il disco è protetto da scrittura. QUESITA usa la cartella del profilo utente.
+                          </p>
+                        )}
+                        {i.lastOperation && (
+                          <p className={`banner ${i.lastOperation.error ? 'banner-error' : 'banner-info'}`} role="status">
+                            {i.lastOperation.error
+                              ? `L’operazione non è riuscita: ${i.lastOperation.error}. I dati precedenti non sono stati modificati.`
+                              : i.lastOperation.action === 'restore'
+                                ? 'Copia ripristinata.'
+                                : 'Tutti i dati sono stati cancellati.'}
+                            {i.lastOperation.safetyBackup && (
+                              <>
+                                {' '}
+                                Lo stato precedente è salvato in <code>{i.lastOperation.safetyBackup}</code>.
+                              </>
+                            )}
+                          </p>
+                        )}
+                        {i.preMigrationBackup && (
+                          <p className="banner banner-info">
+                            I dati sono stati aggiornati al nuovo schema. Copia precedente salvata in <code>{i.preMigrationBackup}</code>.
+                          </p>
+                        )}
+                        <div className="actions">
+                          <button className="btn" onClick={() => call('openDataFolder').catch((e) => toast(errorMessage(e), 'error'))}>
+                            <Icon name="folder" />
+                            Apri la cartella dati
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </LoadState>
+                </Section>
+
+                <div id="settings-backup" />
+                <Section
+                  title="Copie di sicurezza"
+                  icon="backup"
+                  actions={
+                    <>
+                      <button
+                        className="btn"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true)
+                          try {
+                            const path = await call('exportDatabase')
+                            if (path) toast('Copia esportata')
+                          } catch (e) {
+                            toast(errorMessage(e), 'error')
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
+                      >
+                        <Icon name="download" />
+                        Esporta copia…
+                      </button>
+                      <button
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true)
+                          try {
+                            await call('createBackup')
+                            toast('Copia di sicurezza creata')
+                            backups.reload()
+                          } catch (e) {
+                            toast(errorMessage(e), 'error')
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
+                      >
+                        <Icon name="backup" />
+                        Crea copia ora
+                      </button>
+                    </>
+                  }
+                >
+                  <p className="muted">
+                    QUESITA crea una copia automatica al primo avvio di ogni giorno e prima di ogni aggiornamento dello schema dati. Puoi
+                    ripristinare una copia da questo elenco o da un file esterno: prima di sostituire i dati QUESITA salva sempre una copia
+                    dello stato attuale.
+                  </p>
+                  <div className="actions">
                     <button
                       className="btn"
                       disabled={busy}
                       onClick={async () => {
-                        setBusy(true)
                         try {
-                          const path = await call('exportDatabase')
-                          if (path) toast('Copia esportata')
-                        } catch (e) {
-                          toast(errorMessage(e), 'error')
-                        } finally {
-                          setBusy(false)
-                        }
-                      }}
-                    >
-                      <Icon name="download" />
-                      Esporta copia…
-                    </button>
-                    <button
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true)
-                        try {
-                          await call('createBackup')
-                          toast('Copia di sicurezza creata')
+                          const c = await call('backupImportFile')
+                          if (!c) return
                           backups.reload()
+                          if (!c.ok) toast(c.problem ?? 'Copia non utilizzabile', 'error')
+                          else askRestore(c)
                         } catch (e) {
                           toast(errorMessage(e), 'error')
-                        } finally {
-                          setBusy(false)
                         }
                       }}
                     >
-                      <Icon name="backup" />
-                      Crea copia ora
+                      <Icon name="fileUp" />
+                      Ripristina da file…
                     </button>
-                  </>
-                }
-              >
-                <p className="muted">
-                  QUESITA crea una copia automatica al primo avvio di ogni giorno e prima di ogni aggiornamento dello schema dati. Puoi
-                  ripristinare una copia da questo elenco o da un file esterno: prima di sostituire i dati QUESITA salva sempre una copia
-                  dello stato attuale.
-                </p>
-                <div className="actions">
-                  <button
-                    className="btn"
-                    disabled={busy}
-                    onClick={async () => {
-                      try {
-                        const c = await call('backupImportFile')
-                        if (!c) return
-                        backups.reload()
-                        if (!c.ok) toast(c.problem ?? 'Copia non utilizzabile', 'error')
-                        else askRestore(c)
-                      } catch (e) {
-                        toast(errorMessage(e), 'error')
-                      }
-                    }}
-                  >
-                    <Icon name="fileUp" />
-                    Ripristina da file…
-                  </button>
-                </div>
-                <LoadState state={settings}>
-                  {(s) => <MirrorBackup settings={s} onChanged={settings.reload} onRestore={(name) => void inspectAndAsk(name)} />}
-                </LoadState>
-                <LoadState state={settings}>
-                  {(s) => (
-                    <div className="field field-inline">
-                      <label htmlFor="keep-backups">Copie automatiche da conservare</label>
-                      <select id="keep-backups" value={s.keepBackups} onChange={(e) => update({ keepBackups: Number(e.target.value) })}>
-                        {[3, 5, 10, 20, 30].map((n) => (
-                          <option key={n} value={n}>
-                            {n}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </LoadState>
-                <LoadState state={backups}>
-                  {(list) =>
-                    list.length === 0 ? (
-                      <p className="muted">Nessuna copia presente.</p>
-                    ) : (
-                      <table className="table">
-                        <thead>
-                          <tr>
-                            <th scope="col">File</th>
-                            <th scope="col">Tipo</th>
-                            <th scope="col">Data</th>
-                            <th scope="col">Dimensione</th>
-                            <th scope="col">
-                              <span className="sr-only">Azioni</span>
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {list.map((b) => (
-                            <tr key={b.file}>
-                              <td>
-                                <code>{b.name}</code>
-                              </td>
-                              <td>{BACKUP_KIND_LABEL[b.kind]}</td>
-                              <td>{formatDateTime(b.createdAt)}</td>
-                              <td>{formatSize(b.sizeBytes)}</td>
-                              <td>
-                                <button className="btn btn-small" onClick={() => void inspectAndAsk(b.name)}>
-                                  <Icon name="history" />
-                                  Ripristina
-                                </button>
-                              </td>
-                            </tr>
+                  </div>
+                  <LoadState state={settings}>
+                    {(s) => <MirrorBackup settings={s} onChanged={settings.reload} onRestore={(name) => void inspectAndAsk(name)} />}
+                  </LoadState>
+                  <LoadState state={settings}>
+                    {(s) => (
+                      <div className="field field-inline">
+                        <label htmlFor="keep-backups">Copie automatiche da conservare</label>
+                        <select id="keep-backups" value={s.keepBackups} onChange={(e) => update({ keepBackups: Number(e.target.value) })}>
+                          {[3, 5, 10, 20, 30].map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
                           ))}
-                        </tbody>
-                      </table>
-                    )
-                  }
-                </LoadState>
-              </Section>
+                        </select>
+                      </div>
+                    )}
+                  </LoadState>
+                  <LoadState state={backups}>
+                    {(list) =>
+                      list.length === 0 ? (
+                        <p className="muted">Nessuna copia presente.</p>
+                      ) : (
+                        <div className="table-scroll">
+                          <table className="table">
+                            <thead>
+                              <tr>
+                                <th scope="col">File</th>
+                                <th scope="col">Tipo</th>
+                                <th scope="col">Data</th>
+                                <th scope="col">Dimensione</th>
+                                <th scope="col">
+                                  <span className="sr-only">Azioni</span>
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {list.map((b) => (
+                                <tr key={b.file}>
+                                  <td>
+                                    <code>{b.name}</code>
+                                  </td>
+                                  <td>{BACKUP_KIND_LABEL[b.kind]}</td>
+                                  <td>{formatDateTime(b.createdAt)}</td>
+                                  <td>{formatSize(b.sizeBytes)}</td>
+                                  <td>
+                                    <button className="btn btn-small" onClick={() => void inspectAndAsk(b.name)}>
+                                      <Icon name="history" />
+                                      Ripristina
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )
+                    }
+                  </LoadState>
+                </Section>
 
-              <div id="settings-clear" />
-              <Section title="Cancella dati" icon="trash">
-                <p className="muted">Ogni cancellazione chiede conferma. Corsi, panieri e domande restano, salvo “Elimina tutti i dati”.</p>
-                <ul className="plain-list clear-list">
-                  {CLEAR_ITEMS.map((c) => (
-                    <li key={c.what}>
+                <div id="settings-clear" />
+                <Section title="Cancella dati" icon="trash">
+                  <p className="muted">
+                    Ogni cancellazione chiede conferma. Corsi, panieri e domande restano, salvo “Elimina tutti i dati”.
+                  </p>
+                  <ul className="plain-list clear-list">
+                    {CLEAR_ITEMS.map((c) => (
+                      <li key={c.what}>
+                        <div>
+                          <strong>{c.label}</strong>
+                          <p className="muted small">{c.text}</p>
+                        </div>
+                        <button
+                          className="btn"
+                          onClick={() =>
+                            setConfirm({
+                              title: `Cancellare: ${c.label.toLowerCase()}?`,
+                              message: <p>{c.text} L’operazione non si può annullare.</p>,
+                              confirmLabel: 'Cancella',
+                              danger: true,
+                              run: async () => {
+                                await call('dataClear', c.what)
+                                toast('Dati cancellati')
+                                info.reload()
+                              }
+                            })
+                          }
+                        >
+                          <Icon name="trash" />
+                          Cancella…
+                        </button>
+                      </li>
+                    ))}
+                    <li>
                       <div>
-                        <strong>{c.label}</strong>
-                        <p className="muted small">{c.text}</p>
+                        <strong>Elimina tutti i dati</strong>
+                        <p className="muted small">
+                          Cancella database, chiavi salvate e file archiviati, poi riavvia QUESITA vuota. Le copie di sicurezza restano, e
+                          prima viene salvata una copia dello stato attuale.
+                        </p>
                       </div>
                       <button
-                        className="btn"
+                        className="btn btn-danger"
                         onClick={() =>
                           setConfirm({
-                            title: `Cancellare: ${c.label.toLowerCase()}?`,
-                            message: <p>{c.text} L’operazione non si può annullare.</p>,
-                            confirmLabel: 'Cancella',
+                            title: 'Eliminare tutti i dati?',
+                            message: (
+                              <p>
+                                Corsi, panieri, domande, verifiche, quiz, chiavi API e file archiviati verranno eliminati. Resterà una copia
+                                di sicurezza del database nella cartella dei backup. L’app si riavvierà.
+                              </p>
+                            ),
+                            confirmLabel: 'Elimina tutto e riavvia',
                             danger: true,
                             run: async () => {
-                              await call('dataClear', c.what)
-                              toast('Dati cancellati')
-                              info.reload()
+                              await call('dataDeleteAll')
                             }
                           })
                         }
                       >
                         <Icon name="trash" />
-                        Cancella…
+                        Elimina tutti i dati…
                       </button>
                     </li>
-                  ))}
-                  <li>
-                    <div>
-                      <strong>Elimina tutti i dati</strong>
-                      <p className="muted small">
-                        Cancella database, chiavi salvate e file archiviati, poi riavvia QUESITA vuota. Le copie di sicurezza restano, e
-                        prima viene salvata una copia dello stato attuale.
-                      </p>
-                    </div>
-                    <button
-                      className="btn btn-danger"
-                      onClick={() =>
-                        setConfirm({
-                          title: 'Eliminare tutti i dati?',
-                          message: (
-                            <p>
-                              Corsi, panieri, domande, verifiche, quiz, chiavi API e file archiviati verranno eliminati. Resterà una copia
-                              di sicurezza del database nella cartella dei backup. L’app si riavvierà.
-                            </p>
-                          ),
-                          confirmLabel: 'Elimina tutto e riavvia',
-                          danger: true,
-                          run: async () => {
-                            await call('dataDeleteAll')
-                          }
-                        })
-                      }
-                    >
-                      <Icon name="trash" />
-                      Elimina tutti i dati…
-                    </button>
-                  </li>
-                </ul>
-              </Section>
-            </>
-          )}
+                  </ul>
+                </Section>
+              </>
+            )}
 
-          {cat === 'ai' && (
-            <>
-              <div id="settings-ai" />
-              <AiSettingsSection />
-            </>
-          )}
+            {cat === 'ai' && (
+              <>
+                <div id="settings-ai" />
+                <AiSettingsSection />
+              </>
+            )}
 
-          {cat === 'ricerca' && (
-            <>
-              <div id="settings-search" />
-              <SearchSettingsSection />
-            </>
-          )}
+            {cat === 'ricerca' && (
+              <>
+                <div id="settings-search" />
+                <SearchSettingsSection />
+              </>
+            )}
 
-          {cat === 'info' && (
-            <>
-              <div id="settings-info" />
-              <Section title="Informazioni su QUESITA" icon="info">
-                <LoadState state={info}>
-                  {(i) => {
-                    const kind = !i.packaged
-                      ? 'versione di sviluppo'
-                      : i.portable
-                        ? 'portatile (un solo file .exe)'
-                        : 'installata o estratta da zip'
-                    const built = i.build.date ? formatDateTime(i.build.date) : ''
-                    const ai = i.builtinAi.model
-                      ? `${i.builtinAi.model.replace(/\.gguf$/i, '')} · ${i.builtinAi.gpu === 'cpu' ? 'solo processore' : 'scheda video se disponibile'}`
-                      : 'nessun modello scelto'
-                    const lines = [
-                      `QUESITA ${i.version} (${kind})`,
-                      ...(built ? [`Compilata il ${built}${i.build.commit ? ` · ${i.build.commit}` : ''}`] : []),
-                      `AI integrata: ${ai}`,
-                      `Schema dati v${i.schemaVersion}`,
-                      `Electron ${i.runtime.electron} · Chromium ${i.runtime.chrome} · Node.js ${i.runtime.node}`,
-                      `${i.runtime.os} (${i.runtime.arch})`,
-                      `Dati: ${MODE_LABEL[i.paths.mode]}`
-                    ]
-                    return (
-                      <>
-                        <div className="about">
-                          <BrandMark size={44} />
-                          <div>
-                            <strong className="about-name">QUESITA {i.version}</strong>
-                            <p className="muted small">
-                              Domande, verifiche e quiz per lo studio universitario. Tutti i dati restano su questo computer.
-                            </p>
+            {cat === 'info' && (
+              <>
+                <div id="settings-info" />
+                <Section title="Informazioni su QUESITA" icon="info">
+                  <LoadState state={info}>
+                    {(i) => {
+                      const kind = !i.packaged
+                        ? 'versione di sviluppo'
+                        : i.portable
+                          ? 'portatile (un solo file .exe)'
+                          : 'installata o estratta da zip'
+                      const built = i.build.date ? formatDateTime(i.build.date) : ''
+                      const ai = i.builtinAi.model
+                        ? `${i.builtinAi.model.replace(/\.gguf$/i, '')} · ${i.builtinAi.gpu === 'cpu' ? 'solo processore' : 'scheda video se disponibile'}`
+                        : 'nessun modello scelto'
+                      const lines = [
+                        `QUESITA ${i.version} (${kind})`,
+                        ...(built ? [`Compilata il ${built}${i.build.commit ? ` · ${i.build.commit}` : ''}`] : []),
+                        `AI integrata: ${ai}`,
+                        `Schema dati v${i.schemaVersion}`,
+                        `Electron ${i.runtime.electron} · Chromium ${i.runtime.chrome} · Node.js ${i.runtime.node}`,
+                        `${i.runtime.os} (${i.runtime.arch})`,
+                        `Dati: ${MODE_LABEL[i.paths.mode]}`
+                      ]
+                      return (
+                        <>
+                          <div className="about">
+                            <BrandMark size={44} />
+                            <div>
+                              <strong className="about-name">QUESITA {i.version}</strong>
+                              <p className="muted small">
+                                Domande, verifiche e quiz per lo studio universitario. Tutti i dati restano su questo computer.
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <dl className="kv">
-                          <dt>Versione</dt>
-                          <dd>
-                            {i.version} · {kind}
-                          </dd>
-                          {built && (
-                            <>
-                              <dt>Compilata</dt>
-                              <dd>
-                                {built}
-                                {i.build.commit && (
-                                  <>
-                                    {' '}
-                                    · <code>{i.build.commit}</code>
-                                  </>
-                                )}
-                              </dd>
-                            </>
-                          )}
-                          <dt>AI integrata</dt>
-                          <dd>{ai}</dd>
-                          <dt>Cartella dati</dt>
-                          <dd>
-                            <code>{i.paths.root}</code>
-                          </dd>
-                          <dt>Schema dati</dt>
-                          <dd>v{i.schemaVersion}</dd>
-                          <dt>Componenti</dt>
-                          <dd>
-                            Electron {i.runtime.electron} · Chromium {i.runtime.chrome} · Node.js {i.runtime.node}
-                          </dd>
-                          <dt>Sistema</dt>
-                          <dd>
-                            {i.runtime.os} ({i.runtime.arch})
-                          </dd>
-                          <dt>Registro</dt>
-                          <dd>
-                            <code>{i.logFile}</code>
-                          </dd>
-                          <dt>Licenza</dt>
-                          <dd>
-                            Apache-2.0. Componenti: Electron, React, pdf.js, Tesseract (OCR), node-llama-cpp; i modelli Qwen3 hanno licenza
-                            Apache-2.0.
-                          </dd>
-                        </dl>
-                        <h4>Novità della versione 0.18</h4>
-                        <ul className="small">
-                          <li>
-                            La versione portatile salva i dati nella cartella «QUESITA-data» accanto all’app (al primo avvio copia quelli
-                            che c’erano già).
-                          </li>
-                          <li>Impostazioni rinnovate: categorie, ricerca e riepilogo in alto.</li>
-                          <li>Cartella dei modelli AI visibile, con il catalogo dei modelli modificabile a mano.</li>
-                        </ul>
-                        <h4>Versione 0.17</h4>
-                        <ul className="small">
-                          <li>
-                            «Trova le risposte con l’AI» nella pagina del paniere: per le domande senza risposta cerca sul web e fa
-                            scegliere all’AI la risposta, segnata come da controllare con le fonti.
-                          </li>
-                          <li>
-                            AI integrata più affidabile nei pacchetti per Windows, lettura dei PDF scansionati (OCR) e «Sistema con l’AI
-                            locale» migliorato.
-                          </li>
-                          <li>
-                            Riconoscimento migliore di panieri e soluzioni: elenchi a) b) dentro le opzioni, codice e tabelle nelle risposte
-                            aperte.
-                          </li>
-                        </ul>
-                        <div className="actions">
-                          <button
-                            className="btn"
-                            onClick={() =>
-                              navigator.clipboard
-                                .writeText(lines.join('\n'))
-                                .then(() => toast('Informazioni copiate'))
-                                .catch(() => toast('Copia non riuscita', 'error'))
-                            }
-                          >
-                            <Icon name="paperclip" />
-                            Copia le informazioni
-                          </button>
-                        </div>
-                      </>
-                    )
-                  }}
-                </LoadState>
-              </Section>
-            </>
-          )}
+                          <dl className="kv">
+                            <dt>Versione</dt>
+                            <dd>
+                              {i.version} · {kind}
+                            </dd>
+                            {built && (
+                              <>
+                                <dt>Compilata</dt>
+                                <dd>
+                                  {built}
+                                  {i.build.commit && (
+                                    <>
+                                      {' '}
+                                      · <code>{i.build.commit}</code>
+                                    </>
+                                  )}
+                                </dd>
+                              </>
+                            )}
+                            <dt>AI integrata</dt>
+                            <dd>{ai}</dd>
+                            <dt>Cartella dati</dt>
+                            <dd>
+                              <code>{i.paths.root}</code>
+                            </dd>
+                            <dt>Schema dati</dt>
+                            <dd>v{i.schemaVersion}</dd>
+                            <dt>Componenti</dt>
+                            <dd>
+                              Electron {i.runtime.electron} · Chromium {i.runtime.chrome} · Node.js {i.runtime.node}
+                            </dd>
+                            <dt>Sistema</dt>
+                            <dd>
+                              {i.runtime.os} ({i.runtime.arch})
+                            </dd>
+                            <dt>Registro</dt>
+                            <dd>
+                              <code>{i.logFile}</code>
+                            </dd>
+                            <dt>Licenza</dt>
+                            <dd>
+                              Apache-2.0. Componenti: Electron, React, pdf.js, Tesseract (OCR), node-llama-cpp; i modelli Qwen3 hanno
+                              licenza Apache-2.0.
+                            </dd>
+                          </dl>
+                          <h4>Novità della versione 0.18</h4>
+                          <ul className="small">
+                            <li>
+                              La versione portatile salva i dati nella cartella «QUESITA-data» accanto all’app (al primo avvio copia quelli
+                              che c’erano già).
+                            </li>
+                            <li>Impostazioni rinnovate: categorie, ricerca e riepilogo in alto.</li>
+                            <li>Cartella dei modelli AI visibile, con il catalogo dei modelli: «Aggiungi un modello» o modifica a mano nel Blocco note.</li>
+                  <li>Impostazioni e menu che si adattano alla finestra ridotta.</li>
+                          </ul>
+                          <h4>Versione 0.17</h4>
+                          <ul className="small">
+                            <li>
+                              «Trova le risposte con l’AI» nella pagina del paniere: per le domande senza risposta cerca sul web e fa
+                              scegliere all’AI la risposta, segnata come da controllare con le fonti.
+                            </li>
+                            <li>
+                              AI integrata più affidabile nei pacchetti per Windows, lettura dei PDF scansionati (OCR) e «Sistema con l’AI
+                              locale» migliorato.
+                            </li>
+                            <li>
+                              Riconoscimento migliore di panieri e soluzioni: elenchi a) b) dentro le opzioni, codice e tabelle nelle
+                              risposte aperte.
+                            </li>
+                          </ul>
+                          <div className="actions">
+                            <button
+                              className="btn"
+                              onClick={() =>
+                                navigator.clipboard
+                                  .writeText(lines.join('\n'))
+                                  .then(() => toast('Informazioni copiate'))
+                                  .catch(() => toast('Copia non riuscita', 'error'))
+                              }
+                            >
+                              <Icon name="paperclip" />
+                              Copia le informazioni
+                            </button>
+                          </div>
+                        </>
+                      )
+                    }}
+                  </LoadState>
+                </Section>
+              </>
+            )}
+          </div>
         </div>
       </div>
 

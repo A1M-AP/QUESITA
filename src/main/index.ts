@@ -58,9 +58,12 @@ import { ESTIMATED_TOKENS_PER_REQUEST } from '../core/ai/prompt'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
+// Cartella che contiene il profilo utente (%APPDATA%). QUESITA_PROFILE_DIR serve solo ai test: Electron ignora
+// la variabile APPDATA, quindi senza questa non si può provare la copia dei dati senza toccare il profilo vero.
+const profileParent = process.env.QUESITA_PROFILE_DIR || app.getPath('appData')
 const paths = resolveDataPaths({
   env: process.env,
-  appDataDir: app.getPath('appData'),
+  appDataDir: profileParent,
   exeDir: app.isPackaged ? dirname(process.execPath) : undefined
 })
 // Cache e dati di Chromium restano nella cartella dati, mai accanto all'exe.
@@ -173,7 +176,7 @@ function registerIpc(result: OpenResult): void {
   const secrets = createSecretStore(paths.secrets, { allowWeakBackend: !app.isPackaged })
   builtin = createBuiltinAi({
     dir: paths.models,
-    previousDir: join(app.getPath('appData'), 'QUESITA', 'modelli-ai'),
+    previousDir: join(profileParent, 'QUESITA', 'modelli-ai'),
     selected: () => settings.get().builtinAiModel,
     gpu: () => settings.get().builtinAiGpu,
     log,
@@ -713,8 +716,23 @@ function registerIpc(result: OpenResult): void {
     },
     builtinAiOpenCatalog: async () => {
       await builtinAi.status()
+      // Su Windows spesso nessun programma è associato ai .json (compare "Scegli un'app"): si usa il Blocco note.
+      if (process.platform === 'win32') {
+        const { spawn } = await import('node:child_process')
+        const child = spawn('notepad.exe', [builtinAi.catalogPath], { detached: true, stdio: 'ignore' })
+        const ok = await new Promise<boolean>((resolve) => {
+          child.once('error', () => resolve(false))
+          child.once('spawn', () => resolve(true))
+        })
+        child.unref()
+        if (ok) return
+      }
       const err = await shell.openPath(builtinAi.catalogPath)
       if (err) throw new UserFacingError(`Impossibile aprire il catalogo dei modelli: ${err}`, 'not_found')
+    },
+    builtinAiCatalogAdd: async (entry) => {
+      await builtinAi.addToCatalog(entry)
+      return builtinAi.status()
     },
     builtinAiChooseFile: async () => {
       const choice = await askOpen({ title: 'Scegli un modello AI (.gguf)', properties: ['openFile'], filters: [{ name: 'Modello GGUF', extensions: ['gguf'] }] })

@@ -134,6 +134,8 @@ export interface AppMethods {
   builtinAiOpenFolder(): Promise<void>
   /** Apre nel programma predefinito il file del catalogo dei modelli (JSON modificabile a mano). */
   builtinAiOpenCatalog(): Promise<void>
+  /** Aggiunge un modello al catalogo dei modelli da scaricare (stesso controllo delle voci scritte a mano). */
+  builtinAiCatalogAdd(entry: { name: string; file: string; url: string; note?: string }): Promise<BuiltinStatus>
   /** Copia i modelli dalla cartella usata prima (profilo utente) alla cartella dati attuale. */
   builtinAiCopyPrevious(): Promise<BuiltinStatus>
   builtinAiDownload(id: string): Promise<BuiltinStatus>

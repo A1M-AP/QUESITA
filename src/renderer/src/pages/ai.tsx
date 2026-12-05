@@ -3,7 +3,15 @@
  * Le chiavi si inseriscono qui ma non tornano mai all'interfaccia: si vedono solo gli ultimi caratteri.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { AI_MODE_LABEL, AI_MODES, FREE_AI_PRESETS, PROVIDER_KIND_LABEL, PROVIDER_KINDS, PROVIDER_PRESETS, type ProviderKind } from '../../../core/settings'
+import {
+  AI_MODE_LABEL,
+  AI_MODES,
+  FREE_AI_PRESETS,
+  PROVIDER_KIND_LABEL,
+  PROVIDER_KINDS,
+  PROVIDER_PRESETS,
+  type ProviderKind
+} from '../../../core/settings'
 import type { AiOptions, AiStatus, ProviderForm } from '../../../shared/api'
 import type { BuiltinStatus } from '../../../core/ai/builtinModels'
 import { call, errorMessage, fieldErrors } from '../api'
@@ -38,8 +46,8 @@ export function DataSentList() {
         <li>i codici delle segnalazioni dell’importazione (es. “risposta incerta nel documento”).</li>
       </ul>
       <p>
-        Non vengono mai inviati i file importati, le note, i nomi di corsi e panieri o altri dati del computer. Il provider
-        tratta i dati secondo le proprie condizioni: leggile prima di acconsentire.
+        Non vengono mai inviati i file importati, le note, i nomi di corsi e panieri o altri dati del computer. Il provider tratta i dati
+        secondo le proprie condizioni: leggile prima di acconsentire.
       </p>
     </>
   )
@@ -147,7 +155,13 @@ function ProviderModal({
               </select>
             ) : (
               <>
-                <input {...p} value={form.model} onChange={(e) => set({ model: e.target.value })} list={listed ? 'provider-models' : undefined} required />
+                <input
+                  {...p}
+                  value={form.model}
+                  onChange={(e) => set({ model: e.target.value })}
+                  list={listed ? 'provider-models' : undefined}
+                  required
+                />
                 {listed && (
                   <datalist id="provider-models">
                     {listed.map((m) => (
@@ -200,10 +214,12 @@ function ProviderModal({
           </p>
         )}
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}><Icon name="close" />
+          <button type="button" className="btn" onClick={onClose}>
+            <Icon name="close" />
             Annulla
           </button>
-          <button className="btn btn-primary" disabled={busy}><Icon name="save" />
+          <button className="btn btn-primary" disabled={busy}>
+            <Icon name="save" />
             {busy ? 'Salvataggio…' : 'Salva'}
           </button>
         </div>
@@ -235,8 +251,8 @@ function KeyModal({ provider, onClose, onSaved }: { provider: Provider; onClose:
         }}
       >
         <p className="muted small">
-          La chiave viene cifrata con il gestore credenziali di Windows e salvata solo su questo computer, fuori dal database e
-          dalle copie di sicurezza. Non sarà più mostrata: vedrai solo gli ultimi caratteri.
+          La chiave viene cifrata con il gestore credenziali di Windows e salvata solo su questo computer, fuori dal database e dalle copie
+          di sicurezza. Non sarà più mostrata: vedrai solo gli ultimi caratteri.
         </p>
         <Field label="Chiave API" error={error ?? undefined}>
           {(p) => (
@@ -252,10 +268,12 @@ function KeyModal({ provider, onClose, onSaved }: { provider: Provider; onClose:
           )}
         </Field>
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={onClose}><Icon name="close" />
+          <button type="button" className="btn" onClick={onClose}>
+            <Icon name="close" />
             Annulla
           </button>
-          <button className="btn btn-primary" disabled={busy || key.trim() === ''}><Icon name="key" />
+          <button className="btn btn-primary" disabled={busy || key.trim() === ''}>
+            <Icon name="key" />
             {busy ? 'Salvataggio…' : 'Salva la chiave'}
           </button>
         </div>
@@ -264,17 +282,7 @@ function KeyModal({ provider, onClose, onSaved }: { provider: Provider; onClose:
   )
 }
 
-function ProviderCard({
-  p,
-  index,
-  count,
-  onStatus
-}: {
-  p: Provider
-  index: number
-  count: number
-  onStatus: (s: AiStatus) => void
-}) {
+function ProviderCard({ p, index, count, onStatus }: { p: Provider; index: number; count: number; onStatus: (s: AiStatus) => void }) {
   const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
@@ -303,7 +311,12 @@ function ProviderCard({
           {!p.state.ready && <p className="small">Manca: {p.state.missing.join(', ')}.</p>}
         </div>
         <div className="actions">
-          <button className="btn btn-small" disabled={index === 0} aria-label={`Sposta ${p.name} su`} onClick={() => void run(() => call('aiMoveProvider', p.id, 'up'), 'Ordine aggiornato')}>
+          <button
+            className="btn btn-small"
+            disabled={index === 0}
+            aria-label={`Sposta ${p.name} su`}
+            onClick={() => void run(() => call('aiMoveProvider', p.id, 'up'), 'Ordine aggiornato')}
+          >
             <Icon name="up" />
           </button>
           <button
@@ -314,10 +327,12 @@ function ProviderCard({
           >
             <Icon name="down" />
           </button>
-          <button className="btn btn-small" onClick={() => setEditing(true)}><Icon name="edit" />
+          <button className="btn btn-small" onClick={() => setEditing(true)}>
+            <Icon name="edit" />
             Modifica
           </button>
-          <button className="btn btn-small btn-danger-ghost" onClick={() => setConfirmDelete('provider')}><Icon name="trash" />
+          <button className="btn btn-small btn-danger-ghost" onClick={() => setConfirmDelete('provider')}>
+            <Icon name="trash" />
             Elimina
           </button>
         </div>
@@ -339,7 +354,11 @@ function ProviderCard({
             </>
           ) : (
             <>
-              {p.keyHint !== null ? 'Non leggibile su questo computer. ' : p.local ? 'Non necessaria per i servizi locali. ' : 'Non salvata. '}
+              {p.keyHint !== null
+                ? 'Non leggibile su questo computer. '
+                : p.local
+                  ? 'Non necessaria per i servizi locali. '
+                  : 'Non salvata. '}
               <button className="link" onClick={() => setKeyOpen(true)}>
                 Inserisci la chiave
               </button>
@@ -413,16 +432,30 @@ function ProviderCard({
               setTesting(false)
             }
           }}
-        ><Icon name="plug" />
+        >
+          <Icon name="plug" />
           {testing ? 'Prova in corso…' : 'Prova la connessione'}
         </button>
         <span className="muted small">
-          La prova invia solo un breve messaggio di test, nessuna domanda.{p.local && ' Il primo avvio di un modello locale può richiedere qualche minuto.'}
+          La prova invia solo un breve messaggio di test, nessuna domanda.
+          {p.local && ' Il primo avvio di un modello locale può richiedere qualche minuto.'}
         </span>
       </div>
 
-      {editing && <ProviderModal initial={p} onClose={() => setEditing(false)} onSaved={(s) => (setEditing(false), onStatus(s), toast('Provider salvato'))} />}
-      {keyOpen && <KeyModal provider={p} onClose={() => setKeyOpen(false)} onSaved={(s) => (setKeyOpen(false), onStatus(s), toast('Chiave salvata'))} />}
+      {editing && (
+        <ProviderModal
+          initial={p}
+          onClose={() => setEditing(false)}
+          onSaved={(s) => (setEditing(false), onStatus(s), toast('Provider salvato'))}
+        />
+      )}
+      {keyOpen && (
+        <KeyModal
+          provider={p}
+          onClose={() => setKeyOpen(false)}
+          onSaved={(s) => (setKeyOpen(false), onStatus(s), toast('Chiave salvata'))}
+        />
+      )}
       <ConfirmDialog
         open={consentOpen}
         title={`Inviare dati a ${p.name}?`}
@@ -466,8 +499,98 @@ function ProviderCard({
   )
 }
 
+const gb = (n: number) =>
+  n >= 1024 ** 3 * 0.95
+    ? `${(n / 1024 ** 3).toLocaleString('it-IT', { maximumFractionDigits: 1 })} GB`
+    : `${Math.max(1, Math.round(n / 1024 ** 2)).toLocaleString('it-IT')} MB`
 
-const gb = (n: number) => `${(n / 1024 ** 3).toLocaleString('it-IT', { maximumFractionDigits: 1 })} GB`
+/** Modulo per aggiungere un modello al catalogo senza aprire il file. */
+function CatalogAddDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (st: BuiltinStatus) => void }) {
+  const toast = useToast()
+  const [form, setForm] = useState({ name: '', url: '', file: '', note: '' })
+  const [busy, setBusy] = useState(false)
+  // Il nome del file si ricava dall'indirizzo, se finisce con .gguf.
+  const fileFromUrl = (url: string) => {
+    try {
+      const last = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '')
+      return /\.gguf$/i.test(last) ? last.replace(/[^\w.\-]+/g, '_') : ''
+    } catch {
+      return ''
+    }
+  }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const st = await call('builtinAiCatalogAdd', {
+        name: form.name.trim(),
+        url: form.url.trim(),
+        file: form.file.trim(),
+        ...(form.note.trim() ? { note: form.note.trim() } : {})
+      })
+      onAdded(st)
+      toast('Modello aggiunto al catalogo')
+      setForm({ name: '', url: '', file: '', note: '' })
+      onClose()
+    } catch (err) {
+      toast(errorMessage(err), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Aggiungi un modello al catalogo" open={open} onClose={onClose}>
+      <form onSubmit={submit} className="catalog-form">
+        <p className="muted small">
+          Incolla l’indirizzo di un file .gguf (per esempio da Hugging Face, pulsante «Copy download link»). Il modello comparirà tra quelli
+          da scaricare; il download parte solo quando premi «Scarica».
+        </p>
+        <Field label="Indirizzo del file (https)">
+          {(p) => (
+            <input
+              {...p}
+              type="url"
+              required
+              placeholder="https://huggingface.co/…/resolve/main/modello-Q4_K_M.gguf"
+              value={form.url}
+              onChange={(e) => {
+                const url = e.target.value
+                setForm((f) => ({ ...f, url, file: f.file && f.file !== fileFromUrl(f.url) ? f.file : fileFromUrl(url) }))
+              }}
+            />
+          )}
+        </Field>
+        <Field label="Nome da mostrare">
+          {(p) => (
+            <input
+              {...p}
+              required
+              maxLength={80}
+              placeholder="Es. Mistral 7B"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Nome del file" hint="Deve finire con .gguf. Si compila da solo dall’indirizzo.">
+          {(p) => <input {...p} required maxLength={180} value={form.file} onChange={(e) => setForm({ ...form, file: e.target.value })} />}
+        </Field>
+        <Field label="Nota (facoltativa)">
+          {(p) => <input {...p} maxLength={300} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />}
+        </Field>
+        <div className="actions catalog-form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Annulla
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            <Icon name="plus" size={16} />
+            Aggiungi
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
 
 /** AI integrata: un modello eseguito dentro QUESITA, senza programmi esterni. */
 function BuiltinAiPanel() {
@@ -475,6 +598,7 @@ function BuiltinAiPanel() {
   const [st, setSt] = useState<BuiltinStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [test, setTest] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const load = useCallback(() => call('builtinAiStatus').then(setSt, () => {}), [])
   useEffect(() => {
     void load()
@@ -505,8 +629,8 @@ function BuiltinAiPanel() {
         <div>
           <strong>AI integrata</strong>
           <p className="muted small">
-            Un modello AI che gira dentro QUESITA, senza installare altro e senza Internet: le domande non lasciano il PC. Usa la
-            scheda video se c’è. Viene usata come AI locale (dopo il cloud, se configurato) per le verifiche.
+            Un modello AI che gira dentro QUESITA, senza installare altro e senza Internet: le domande non lasciano il PC. Usa la scheda
+            video se c’è. Viene usata come AI locale (dopo il cloud, se configurato) per le verifiche.
           </p>
         </div>
         <span className={`tag ${st.engine === 'ready' ? 'tag-ok' : st.engine === 'error' ? 'tag-error' : 'tag-muted'}`}>
@@ -528,12 +652,22 @@ function BuiltinAiPanel() {
           {st.models.map((m) => (
             <li key={m.file}>
               <label className="check">
-                <input type="radio" name="builtin-model" checked={st.selected === m.file} onChange={() => void run(() => call('builtinAiSelect', m.file), 'Modello scelto')} />{' '}
+                <input
+                  type="radio"
+                  name="builtin-model"
+                  checked={st.selected === m.file}
+                  onChange={() => void run(() => call('builtinAiSelect', m.file), 'Modello scelto')}
+                />{' '}
                 <span>
                   <strong>{m.file.replace(/\.gguf$/i, '')}</strong> <span className="muted small">· {gb(m.bytes)}</span>
                 </span>
               </label>
-              <button className="btn btn-small btn-ghost" disabled={busy} onClick={() => void run(() => call('builtinAiRemove', m.file), 'Modello eliminato')} title="Elimina il file del modello">
+              <button
+                className="btn btn-small btn-ghost"
+                disabled={busy}
+                onClick={() => void run(() => call('builtinAiRemove', m.file), 'Modello eliminato')}
+                title="Elimina il file del modello"
+              >
                 <Icon name="trash" size={16} />
               </button>
             </li>
@@ -541,7 +675,12 @@ function BuiltinAiPanel() {
           {st.selected && (
             <li>
               <label className="check">
-                <input type="radio" name="builtin-model" checked={false} onChange={() => void run(() => call('builtinAiSelect', null), 'AI integrata spenta')} />{' '}
+                <input
+                  type="radio"
+                  name="builtin-model"
+                  checked={false}
+                  onChange={() => void run(() => call('builtinAiSelect', null), 'AI integrata spenta')}
+                />{' '}
                 <span>Spenta</span>
               </label>
             </li>
@@ -551,9 +690,7 @@ function BuiltinAiPanel() {
 
       {d && !d.done && (
         <div className="builtin-download">
-          <p className="small">
-            {d.error ? d.error : `Download di ${d.file}: ${gb(d.received)}${d.total ? ` di ${gb(d.total)}` : ''}`}
-          </p>
+          <p className="small">{d.error ? d.error : `Download di ${d.file}: ${gb(d.received)}${d.total ? ` di ${gb(d.total)}` : ''}`}</p>
           {!d.error && (
             <>
               <div className="progress-line" aria-hidden="true">
@@ -581,7 +718,11 @@ function BuiltinAiPanel() {
                 </span>
                 <p className="muted small">{r.note}</p>
               </div>
-              <button className="btn btn-small" disabled={busy || downloading} onClick={() => void run(() => call('builtinAiDownload', r.id), 'Download avviato')}>
+              <button
+                className="btn btn-small"
+                disabled={busy || downloading}
+                onClick={() => void run(() => call('builtinAiDownload', r.id), 'Download avviato')}
+              >
                 <Icon name="download" size={16} />
                 {(() => {
                   const part = st.partials.find((x) => x.file === r.file)
@@ -627,9 +768,10 @@ function BuiltinAiPanel() {
           ) : st.previous ? (
             <>
               <span>
-                Nella cartella usata prima (<code>{st.previous.dir}</code>) ci sono {st.previous.files.length === 1 ? 'un modello' : `${st.previous.files.length} modelli`} (
-                {st.previous.files.map((m) => `${m.file.replace(/\.gguf$/i, '')}, ${gb(m.bytes)}`).join('; ')}). Copiali qui per usarli senza
-                riscaricarli: l’originale resta dov’è.
+                Nella cartella usata prima (<code>{st.previous.dir}</code>) ci sono{' '}
+                {st.previous.files.length === 1 ? 'un modello' : `${st.previous.files.length} modelli`} (
+                {st.previous.files.map((m) => `${m.file.replace(/\.gguf$/i, '')}, ${gb(m.bytes)}`).join('; ')}). Copiali qui per usarli
+                senza riscaricarli: l’originale resta dov’è.
               </span>
               <button className="btn btn-small btn-primary" disabled={busy} onClick={() => void run(() => call('builtinAiCopyPrevious'))}>
                 <Icon name="download" size={16} />
@@ -681,16 +823,23 @@ function BuiltinAiPanel() {
               <strong className="small">Catalogo dei modelli da scaricare</strong>
               <p className="muted small">
                 Il file <code>{st.catalog.path.split(/[\\/]/).pop()}</code> nella stessa cartella elenca i modelli proposti per il download.
-                Aprilo con un editor di testo per aggiungerne altri (nome, file .gguf, indirizzo https): le istruzioni sono nel file.
+                Aggiungine uno con il modulo, oppure apri il file nel Blocco note e modificalo a mano: le istruzioni sono nel file.
               </p>
             </div>
-            <button className="btn btn-small" onClick={() => call('builtinAiOpenCatalog').catch((e) => toast(errorMessage(e), 'error'))}>
-              <Icon name="edit" size={16} />
-              Apri il catalogo
-            </button>
+            <div className="actions">
+              <button className="btn btn-small btn-primary" onClick={() => setAdding(true)}>
+                <Icon name="plus" size={16} />
+                Aggiungi un modello
+              </button>
+              <button className="btn btn-small" onClick={() => call('builtinAiOpenCatalog').catch((e) => toast(errorMessage(e), 'error'))}>
+                <Icon name="edit" size={16} />
+                Apri il file
+              </button>
+            </div>
           </div>
+          <CatalogAddDialog open={adding} onClose={() => setAdding(false)} onAdded={setSt} />
           {st.catalog.problems.length > 0 && (
-            <div className="banner banner-warn small catalog-problems">
+            <div className="banner banner-warn banner-stack small catalog-problems">
               Alcune voci del catalogo non sono valide e sono state ignorate:
               <ul>
                 {st.catalog.problems.slice(0, 5).map((p) => (
@@ -743,10 +892,12 @@ export function AiSettingsSection() {
                 setSearching(false)
               }
             }}
-          ><Icon name="search" />
+          >
+            <Icon name="search" />
             {searching ? 'Ricerca…' : 'Cerca AI locale'}
           </button>
-          <button className="btn" onClick={() => setAdding({})}><Icon name="plus" />
+          <button className="btn" onClick={() => setAdding({})}>
+            <Icon name="plus" />
             Aggiungi provider
           </button>
         </>
@@ -757,10 +908,10 @@ export function AiSettingsSection() {
           s && (
             <>
               <p className="muted">
-                L’AI valuta la risposta indicata per ogni domanda. Con l’<strong>AI locale</strong> (l’AI integrata qui sotto, oppure
-                Ollama o LM Studio installati su questo computer) i dati non lasciano il PC; con l’<strong>AI cloud</strong> le domande
-                vengono inviate al provider che configuri, con la tua chiave. Il modello non consulta fonti: l’esito resta
-                “verifica parziale” o “da rivedere”, mai “verificata”.
+                L’AI valuta la risposta indicata per ogni domanda. Con l’<strong>AI locale</strong> (l’AI integrata qui sotto, oppure Ollama
+                o LM Studio installati su questo computer) i dati non lasciano il PC; con l’<strong>AI cloud</strong> le domande vengono
+                inviate al provider che configuri, con la tua chiave. Il modello non consulta fonti: l’esito resta “verifica parziale” o “da
+                rivedere”, mai “verificata”.
               </p>
               <BuiltinAiPanel />
               <fieldset className="kind-switch">
@@ -775,8 +926,8 @@ export function AiSettingsSection() {
               <label className="check">
                 <input type="checkbox" checked={s.offlineMode} onChange={(e) => void update({ offlineMode: e.target.checked })} />{' '}
                 <span>
-                  <strong>Modalità offline</strong>: nessuna richiesta verso Internet, anche se l’AI cloud è configurata. L’AI
-                  locale e tutte le altre funzioni restano disponibili.
+                  <strong>Modalità offline</strong>: nessuna richiesta verso Internet, anche se l’AI cloud è configurata. L’AI locale e
+                  tutte le altre funzioni restano disponibili.
                 </span>
               </label>
               {(s.mode === 'local' || s.mode === 'combined') && s.localUnavailableReason && (
@@ -814,8 +965,8 @@ export function AiSettingsSection() {
                     ))}
                   </ul>
                   <p className="muted small">
-                    Per usare un modello locale installa Ollama o LM Studio, scarica un modello e avvia il servizio. Puoi anche
-                    aggiungere a mano un altro servizio compatibile su questo computer.
+                    Per usare un modello locale installa Ollama o LM Studio, scarica un modello e avvia il servizio. Puoi anche aggiungere a
+                    mano un altro servizio compatibile su questo computer.
                   </p>
                 </div>
               )}
@@ -858,8 +1009,8 @@ export function AiSettingsSection() {
                 </div>
               </div>
               <label className="check">
-                <input type="checkbox" checked={s.fallbackToLocal} onChange={(e) => void update({ aiFallbackToLocal: e.target.checked })} /> Se
-                l’AI (locale o cloud) non è disponibile usa i controlli locali (altrimenti le domande restano in attesa)
+                <input type="checkbox" checked={s.fallbackToLocal} onChange={(e) => void update({ aiFallbackToLocal: e.target.checked })} />{' '}
+                Se l’AI (locale o cloud) non è disponibile usa i controlli locali (altrimenti le domande restano in attesa)
               </label>
 
               <h3 className="subsection-title">Provider</h3>
@@ -894,7 +1045,9 @@ export function AiSettingsSection() {
                         <button
                           className="btn btn-small"
                           disabled={added}
-                          onClick={() => setAdding({ prefill: { name: f.name, kind: 'openai-compatible', baseUrl: f.baseUrl, model: f.model } })}
+                          onClick={() =>
+                            setAdding({ prefill: { name: f.name, kind: 'openai-compatible', baseUrl: f.baseUrl, model: f.model } })
+                          }
                         >
                           <Icon name={added ? 'check' : 'plus'} size={15} />
                           {added ? 'Già aggiunto' : 'Aggiungi'}
@@ -949,7 +1102,9 @@ export function AiSettingsSection() {
                     const wasLocal = adding.prefill?.baseUrl?.startsWith('http://')
                     setAdding(null)
                     setStatus(next)
-                    toast(wasLocal ? 'Servizio locale aggiunto' : 'Provider aggiunto: se è un servizio cloud, salva la chiave e dai il consenso')
+                    toast(
+                      wasLocal ? 'Servizio locale aggiunto' : 'Provider aggiunto: se è un servizio cloud, salva la chiave e dai il consenso'
+                    )
                   }}
                 />
               )}

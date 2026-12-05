@@ -61,3 +61,15 @@ describe('catalogo dei modelli', () => {
     expect((await ai.status()).recommended.map((m) => m.file)).toContain('extra.gguf')
   })
 })
+
+describe('aggiunta al catalogo dal modulo', () => {
+  it('aggiunge una voce valida, rifiuta doppioni e indirizzi non https', async () => {
+    const { addCatalogEntry } = await import('../src/core/ai/modelCatalog')
+    const next = addCatalogEntry(defaultCatalog(), { name: 'Extra', file: 'extra.gguf', url: 'https://example.org/extra.gguf', note: '' })
+    expect(parseCatalog(next).models.map((m) => m.file)).toContain('extra.gguf')
+    expect(JSON.parse(next).istruzioni).toBeTruthy()
+    expect(() => addCatalogEntry(next, { name: 'Extra', file: 'extra.gguf', url: 'https://example.org/x.gguf' })).toThrow(/già/)
+    expect(() => addCatalogEntry(next, { name: 'X', file: 'x.gguf', url: 'http://example.org/x.gguf' })).toThrow(/https/)
+    expect(() => addCatalogEntry('{rotto', { name: 'X', file: 'x.gguf', url: 'https://example.org/x.gguf' })).toThrow(/JSON/)
+  })
+})

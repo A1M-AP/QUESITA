@@ -10,7 +10,7 @@ import { RECOMMENDED_MODELS, type CatalogModel } from './builtinModels'
 
 export const CATALOG_FILE = 'catalogo-modelli.json'
 
-const entry = z.object({
+export const catalogEntry = z.object({
   name: z.string().trim().min(1).max(80),
   file: z
     .string()
@@ -65,7 +65,7 @@ export function parseCatalog(text: string | null): { models: CatalogModel[]; pro
   const problems: string[] = []
   const models = [...builtin]
   list.slice(0, 100).forEach((raw, i) => {
-    const r = entry.safeParse(raw)
+    const r = catalogEntry.safeParse(raw)
     if (!r.success) {
       problems.push(`Voce ${i + 1}: ${r.error.issues.map((x) => `${x.path.join('.') || 'voce'}: ${x.message}`).join('; ')}`.slice(0, 300))
       return
@@ -84,4 +84,23 @@ export function parseCatalog(text: string | null): { models: CatalogModel[]; pro
     })
   })
   return { models, problems }
+}
+
+/** Aggiunge una voce al testo del catalogo; errore leggibile se la voce non è valida o il file è rovinato. */
+export function addCatalogEntry(text: string | null, raw: unknown): string {
+  const r = catalogEntry.safeParse(raw)
+  if (!r.success) throw new Error(r.error.issues.map((x) => `${x.path.join('.') || 'voce'}: ${x.message}`).join('; '))
+  let data: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse((text ?? defaultCatalog()).replace(/^\uFEFF/, ''))
+    data = Array.isArray(parsed) ? { modelli: parsed } : (parsed as Record<string, unknown>)
+    if (!data || typeof data !== 'object' || !Array.isArray(data.modelli)) throw new Error()
+  } catch {
+    throw new Error('il file del catalogo non è un JSON valido: correggilo o cancellalo (verrà ricreato)')
+  }
+  const list = data.modelli as Array<{ file?: unknown }>
+  if (parseCatalog(text).models.some((m) => m.file.toLowerCase() === r.data.file.toLowerCase()))
+    throw new Error('c’è già un modello con questo nome di file')
+  list.push(Object.fromEntries(Object.entries(r.data).filter(([, v]) => v !== undefined && v !== '')))
+  return `${JSON.stringify(data, null, 2)}\n`
 }

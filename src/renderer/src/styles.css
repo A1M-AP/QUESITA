@@ -3267,17 +3267,18 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 /* ---------------------------------------------------------------------------
  * Impostazioni 0.18: riepilogo, navigazione per categorie con ricerca, contenuto.
  * ------------------------------------------------------------------------- */
+.settings-page { container-type: inline-size; container-name: settings; }
 .settings-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
   margin: 8px 0 22px;
 }
 .ov-tile {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: linear-gradient(160deg, var(--surface) 0%, var(--surface-2) 140%);
@@ -3301,9 +3302,9 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
   flex: none;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
 }
 .ov-violet { background: var(--violet-soft); color: var(--violet); }
 .ov-blue { background: var(--accent-soft); color: var(--accent); }
@@ -3312,7 +3313,7 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .ov-slate { background: var(--teal-soft); color: var(--teal); }
 .ov-text { display: flex; flex-direction: column; min-width: 0; }
 .ov-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.ov-value { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-value { font-weight: 600; line-height: 1.3; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 .settings-layout {
   display: grid;
@@ -3414,13 +3415,39 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
   .settings-content, .settings-flash + .section, .settings-flash { animation: none; }
   .ov-tile { transition: none; }
 }
-@media (max-width: 900px) {
-  .settings-layout { grid-template-columns: 1fr; }
+/* Spazio stretto (finestra ridotta): navigazione sopra il contenuto, categorie in riga. */
+@container settings (max-width: 900px) {
+  .settings-layout { grid-template-columns: 1fr; gap: 16px; }
   .settings-nav { position: static; }
-  .settings-cats { flex-direction: row; flex-wrap: wrap; }
-  .settings-cats li { flex: 1 1 160px; }
+  .settings-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .sc-hint { display: none; }
 }
+@container settings (max-width: 820px) {
+  .ov-icon { display: none; }
+  .ov-tile { padding: 10px 12px; }
+}
+@container settings (max-width: 560px) {
+  .settings-content > .section { padding: 14px; }
+  .settings-content .kv { grid-template-columns: 1fr; gap: 2px; }
+  .settings-content .kv dd { margin-bottom: 8px; }
+  .models-folder { flex-direction: column; }
+  .models-catalog, .models-previous { flex-direction: column; align-items: stretch; }
+}
+/* Nessuna scritta deve uscire dai riquadri. */
+.settings-content, .settings-content * { min-width: 0; }
+.settings-content .section > * { max-width: 100%; }
+.settings-content code { overflow-wrap: anywhere; word-break: break-word; }
+.settings-content .checkbox, .settings-content .check { white-space: normal; align-items: flex-start; }
+.settings-content .checkbox input, .settings-content .check input { margin-top: 3px; flex: none; }
+.settings-content .section-header h2 { min-width: 0; overflow-wrap: anywhere; }
+.settings-content .section-header .actions { flex-wrap: wrap; }
+.settings-content .actions { flex-wrap: wrap; }
+.settings-content .kv { grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); }
+.settings-content .kv dd { overflow-wrap: anywhere; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.table-scroll .table td code { overflow-wrap: anywhere; }
+.banner.banner-stack { display: block; }
+.banner.banner-stack > * + * { margin-top: 8px; }
 
 /* Cartella e catalogo dei modelli dell'AI integrata. */
 .models-folder {
@@ -3446,6 +3473,7 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .models-folder-body p { margin: 0; }
 .path-chip {
   display: block;
+  max-width: 100%;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -3465,6 +3493,10 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
   border-top: 1px solid var(--border);
 }
 .models-catalog p { margin: 2px 0 0; }
+.models-catalog > .actions { flex: none; margin: 0; }
+.catalog-form { display: grid; gap: 12px; }
+.catalog-form > p { margin: 0; }
+.catalog-form-actions { justify-content: flex-end; margin: 4px 0 0; }
 .catalog-problems { display: block; }
 .catalog-problems ul { margin: 6px 0 0; padding-left: 18px; }
 .models-previous { display: flex; align-items: center; gap: 12px; margin-top: 12px; }

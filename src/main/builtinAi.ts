@@ -16,7 +16,7 @@ import type { ChatFn } from '../core/ai/adapters'
 import { AiCallError } from '../core/ai/adapters'
 import { UserFacingError } from '../core/errors'
 import { type BuiltinModelFile, type BuiltinStatus, type CatalogModel } from '../core/ai/builtinModels'
-import { CATALOG_FILE, defaultCatalog, parseCatalog } from '../core/ai/modelCatalog'
+import { addCatalogEntry, CATALOG_FILE, defaultCatalog, parseCatalog } from '../core/ai/modelCatalog'
 
 export { RECOMMENDED_MODELS, type BuiltinModelFile, type BuiltinStatus } from '../core/ai/builtinModels'
 
@@ -216,6 +216,21 @@ export function createBuiltinAi(deps: {
       const file = deps.selected()
       if (!file || engine === 'error') return false
       return !!(await stat(join(deps.dir, safeFile(file))).catch(() => null))
+    },
+
+    /** Aggiunge un modello al catalogo (file JSON nella cartella dei modelli). */
+    async addToCatalog(entry: unknown) {
+      await catalog()
+      const text = await readFile(catalogPath, 'utf8').catch(() => null)
+      let next: string
+      try {
+        next = addCatalogEntry(text, entry)
+      } catch (e) {
+        throw new UserFacingError(`Modello non aggiunto: ${e instanceof Error ? e.message : 'voce non valida'}.`, 'validation')
+      }
+      await writeFile(`${catalogPath}.tmp`, next)
+      await rename(`${catalogPath}.tmp`, catalogPath)
+      deps.log.info('AI integrata: modello aggiunto al catalogo')
     },
 
     /** Copia nella cartella attuale i modelli della cartella usata prima (la copia originale resta). */

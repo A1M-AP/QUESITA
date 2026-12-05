@@ -65,17 +65,71 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 
 /** Comandi della ricerca rapida (Ctrl+K), oltre alle pagine del menu. */
 const EXTRA_COMMANDS: Command[] = [
-  { label: 'Ripasso di oggi in lettura', hint: 'Ripetizione spaziata', icon: 'repeat', keywords: 'ripassare spaziata', route: { page: 'study', source: 'due' } },
-  { label: 'Flashcard', hint: 'Gira la carta e valutati', icon: 'flashcard', keywords: 'carte schede', route: { page: 'quiz', flashcards: true } },
-  { label: 'Nuova simulazione d’esame', hint: 'Quiz e ripasso', icon: 'trophy', keywords: 'esame prova simulazione', route: { page: 'quiz' } },
-  { label: 'Nuovo impegno o webinar', hint: 'Calendario', icon: 'calendarAdd', keywords: 'agenda evento webinar lezione', route: { page: 'calendar' } },
+  {
+    label: 'Ripasso di oggi in lettura',
+    hint: 'Ripetizione spaziata',
+    icon: 'repeat',
+    keywords: 'ripassare spaziata',
+    route: { page: 'study', source: 'due' }
+  },
+  {
+    label: 'Flashcard',
+    hint: 'Gira la carta e valutati',
+    icon: 'flashcard',
+    keywords: 'carte schede',
+    route: { page: 'quiz', flashcards: true }
+  },
+  {
+    label: 'Nuova simulazione d’esame',
+    hint: 'Quiz e ripasso',
+    icon: 'trophy',
+    keywords: 'esame prova simulazione',
+    route: { page: 'quiz' }
+  },
+  {
+    label: 'Nuovo impegno o webinar',
+    hint: 'Calendario',
+    icon: 'calendarAdd',
+    keywords: 'agenda evento webinar lezione',
+    route: { page: 'calendar' }
+  },
   { label: 'Importa domande', hint: 'PDF o CSV', icon: 'upload', keywords: 'file pdf csv', route: { page: 'import' } },
-  { label: 'Copie di sicurezza', hint: 'Impostazioni', icon: 'backup', keywords: 'backup ripristino onedrive', route: { page: 'settings', section: 'backup' } },
-  { label: 'Modelli AI: cartella e catalogo', hint: 'Impostazioni', icon: 'folder', keywords: 'gguf modelli aggiungere manualmente qwen', route: { page: 'settings', section: 'modelli' } },
-  { label: 'Intelligenza artificiale', hint: 'Impostazioni', icon: 'ai', keywords: 'provider chiave cloud locale', route: { page: 'settings', section: 'ai' } },
-  { label: 'Cartella dati', hint: 'Impostazioni', icon: 'disk', keywords: 'portatile dati percorso', route: { page: 'settings', section: 'dati' } },
+  {
+    label: 'Copie di sicurezza',
+    hint: 'Impostazioni',
+    icon: 'backup',
+    keywords: 'backup ripristino onedrive',
+    route: { page: 'settings', section: 'backup' }
+  },
+  {
+    label: 'Modelli AI: cartella e catalogo',
+    hint: 'Impostazioni',
+    icon: 'folder',
+    keywords: 'gguf modelli aggiungere manualmente qwen',
+    route: { page: 'settings', section: 'modelli' }
+  },
+  {
+    label: 'Intelligenza artificiale',
+    hint: 'Impostazioni',
+    icon: 'ai',
+    keywords: 'provider chiave cloud locale',
+    route: { page: 'settings', section: 'ai' }
+  },
+  {
+    label: 'Cartella dati',
+    hint: 'Impostazioni',
+    icon: 'disk',
+    keywords: 'portatile dati percorso',
+    route: { page: 'settings', section: 'dati' }
+  },
   { label: 'Guida', hint: 'F1', icon: 'help', keywords: 'aiuto help', route: { page: 'guide' } },
-  { label: 'Informazioni su QUESITA', hint: 'Impostazioni', icon: 'info', keywords: 'versione info about novità', route: { page: 'settings', section: 'info' } },
+  {
+    label: 'Informazioni su QUESITA',
+    hint: 'Impostazioni',
+    icon: 'info',
+    keywords: 'versione info about novità',
+    route: { page: 'settings', section: 'info' }
+  },
   { label: 'Impostazioni', icon: 'settings', keywords: 'opzioni tema voce promemoria', route: { page: 'settings' } }
 ]
 const COMMANDS: Command[] = [
@@ -149,10 +203,21 @@ function readCollapsed(): boolean {
 
 const sameRoute = (a: Route, b: Route) => JSON.stringify(a) === JSON.stringify(b)
 
+const NARROW_QUERY = '(max-width: 900px)'
+
 export function App() {
   const [route, setRoute] = useState<Route>({ page: 'dashboard' })
   const [history, setHistory] = useState<Route[]>([])
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [collapsedPref, setCollapsed] = useState(readCollapsed)
+  // Finestra stretta: il menu resta compatto (solo icone), altrimenti le scritte verrebbero tagliate.
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW_QUERY)
+    const on = () => setNarrow(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  const collapsed = collapsedPref || narrow
   const [closedGroups, setClosedGroups] = useState<string[]>(readClosedGroups)
   const [palette, setPalette] = useState(false)
   const toggleGroup = (label: string) =>
@@ -165,21 +230,27 @@ export function App() {
       }
       return next
     })
-  const toggleSidebar = useCallback(() =>
-    setCollapsed((c) => {
-      try {
-        localStorage.setItem(SIDEBAR_KEY, c ? '0' : '1')
-      } catch {
-        // Solo una preferenza di comodità.
-      }
-      return !c
-    }), [])
+  const toggleSidebar = useCallback(
+    () =>
+      setCollapsed((c) => {
+        try {
+          localStorage.setItem(SIDEBAR_KEY, c ? '0' : '1')
+        } catch {
+          // Solo una preferenza di comodità.
+        }
+        return !c
+      }),
+    []
+  )
   const mainRef = useRef<HTMLElement>(null)
   const routeRef = useRef(route)
   routeRef.current = route
 
   useEffect(() => {
-    call('getSettings').then((s) => applyTheme(s.theme), () => {})
+    call('getSettings').then(
+      (s) => applyTheme(s.theme),
+      () => {}
+    )
   }, [])
 
   const show = useCallback((r: Route) => {
@@ -265,7 +336,12 @@ export function App() {
       <ToastProvider>
         <div className={`layout${collapsed ? ' layout-collapsed' : ''}`}>
           <nav className="sidebar" aria-label="Navigazione principale">
-            <button className="brand" onClick={() => navigate({ page: 'dashboard' })} title="Vai alla dashboard" aria-label="QUESITA: vai alla dashboard">
+            <button
+              className="brand"
+              onClick={() => navigate({ page: 'dashboard' })}
+              title="Vai alla dashboard"
+              aria-label="QUESITA: vai alla dashboard"
+            >
               <BrandMark size={collapsed ? 36 : 34} />
               {!collapsed && (
                 <span className="brand-text">
@@ -370,7 +446,11 @@ export function App() {
                 Indietro
               </button>
               <span className="topbar-spacer" />
-              <button className="btn btn-ghost topbar-btn topbar-search" onClick={() => setPalette(true)} title="Cerca in tutta l’app (Ctrl+K)">
+              <button
+                className="btn btn-ghost topbar-btn topbar-search"
+                onClick={() => setPalette(true)}
+                title="Cerca in tutta l’app (Ctrl+K)"
+              >
                 <Icon name="search" size={17} />
                 <span>Cerca…</span>
                 <kbd>Ctrl K</kbd>
