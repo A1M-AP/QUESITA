@@ -126,14 +126,14 @@ describe('ricerca su Wikipedia', () => {
     const seen: string[] = []
     const fake = (async (url: string, init: RequestInit) => {
       for (const v of Object.values(init.headers as Record<string, string>)) expect(v).toMatch(/^[\x20-\x7e]*$/)
-      const q = new URL(url).searchParams.get('srsearch')!
+      const q = new URL(url).searchParams.get('gsrsearch')!
       seen.push(q)
       const hit = q.split(' ').length <= 3
-      return new Response(JSON.stringify({ query: { search: hit ? [{ title: 'Politica per la sicurezza', snippet: 'La <b>politica</b>' }] : [] } }), { status: 200 })
+      return new Response(JSON.stringify(hit ? { query: { pages: [{ title: 'Altro', extract: 'x', index: 2 }, { title: 'Politica per la sicurezza', extract: 'La politica\n per la sicurezza', index: 1 }] } } : {}), { status: 200 })
     }) as unknown as typeof fetch
     const r = await searchWikipedia('Quale funzione aziendale ha il compito di definire la politica per la sicurezza?', 'it', fake, AbortSignal.timeout(5000))
     expect(seen).toHaveLength(2)
-    expect(r[0]).toMatchObject({ title: 'Politica per la sicurezza', snippet: 'La politica', url: 'https://it.wikipedia.org/wiki/Politica_per_la_sicurezza' })
+    expect(r[0]).toMatchObject({ title: 'Politica per la sicurezza', snippet: 'La politica per la sicurezza', url: 'https://it.wikipedia.org/wiki/Politica_per_la_sicurezza' })
   })
 })
 

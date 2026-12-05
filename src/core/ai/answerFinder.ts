@@ -8,7 +8,7 @@
  * - la risposta trovata è segnata sulla domanda come "trovata dall'AI, da controllare", mai come originale.
  */
 import { z } from 'zod'
-import type { SearchResult } from '../search/service'
+import { keywordQuery, type SearchResult } from '../search/service'
 
 export const ANSWER_FLAG = 'answer_from_ai'
 /** Domande per ogni avvio (ognuna è una ricerca e una richiesta all'AI). */
@@ -33,7 +33,9 @@ export function lacksAnswer(q: AnswerQuestion): boolean {
 /** Testo da cercare: la domanda, con le opzioni solo se la domanda è molto corta. */
 export function answerQuery(q: AnswerQuestion): string {
   const t = q.text.replace(/\s+/g, ' ').trim()
-  return t.length >= 40 || q.kind === 'open' ? t : `${t} ${q.options.map((o) => o.text).join(' ')}`
+  if (q.kind === 'open') return t
+  // Domanda generica ("Quale delle seguenti è vera?"): poche parole utili, si aggiungono quelle delle opzioni.
+  return keywordQuery(t, 5).split(' ').filter(Boolean).length >= 3 ? t : `${t} ${q.options.map((o) => o.text).join(' ')}`
 }
 
 export const ANSWER_SYSTEM = [

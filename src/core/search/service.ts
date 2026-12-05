@@ -157,7 +157,21 @@ const pause = (ms: number, signal: AbortSignal) =>
 
 async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
   const base = `https://${lang}.wikipedia.org`
-  const params = new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '6', format: 'json', utf8: '1' })
+  // Una sola richiesta: ricerca più l'introduzione in testo semplice di ogni pagina trovata (più utile dell'anteprima).
+  const params = new URLSearchParams({
+    action: 'query',
+    generator: 'search',
+    gsrsearch: query,
+    gsrlimit: '5',
+    prop: 'extracts',
+    exintro: '1',
+    explaintext: '1',
+    exchars: '1200',
+    exlimit: '5',
+    format: 'json',
+    formatversion: '2',
+    utf8: '1'
+  })
   const url = `${base}/w/api.php?${params}`
   const headers = { 'user-agent': USER_AGENT, 'api-user-agent': USER_AGENT }
   let raw: unknown
@@ -169,10 +183,9 @@ async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fet
     await pause(2500, signal)
     raw = await getJson(fetchImpl, url, headers, signal)
   }
-  const body = raw as {
-    query?: { search?: Array<{ title?: unknown; snippet?: unknown }> }
-  }
-  const list = Array.isArray(body?.query?.search) ? body.query.search : []
+  const body = raw as { query?: { pages?: Array<{ title?: unknown; extract?: unknown; index?: unknown }> } }
+  const list = Array.isArray(body?.query?.pages) ? [...body.query.pages] : []
+  list.sort((x, y) => (typeof x.index === 'number' ? x.index : 99) - (typeof y.index === 'number' ? y.index : 99))
   return list.flatMap((r) => {
     if (typeof r.title !== 'string' || !r.title) return []
     return [
@@ -180,7 +193,7 @@ async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fet
         provider: 'wikipedia' as const,
         title: r.title.slice(0, 300),
         url: `${base}/wiki/${encodeURIComponent(r.title.replace(/ /g, '_'))}`,
-        snippet: plainText(typeof r.snippet === 'string' ? r.snippet : '').slice(0, 500)
+        snippet: (typeof r.extract === 'string' ? r.extract.replace(/\s+/g, ' ').trim() : '').slice(0, 1200)
       }
     ]
   })

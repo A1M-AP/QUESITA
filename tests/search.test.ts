@@ -8,7 +8,7 @@ function setup(over: Partial<ReturnType<typeof searchSettings.parse>> = {}, opts
   const fetchImpl = (async (url: string, init: RequestInit) => {
     calls.push({ url, headers: init.headers as Record<string, string> })
     if (url.includes('wikipedia.org')) {
-      return new Response(JSON.stringify({ query: { search: [{ title: 'Codice civile', snippet: 'Il <span class="searchmatch">codice</span> &amp; altro' }] } }))
+      return new Response(JSON.stringify({ query: { pages: [{ title: 'Codice civile', extract: 'Il codice & altro', index: 1 }] } }))
     }
     return new Response(
       JSON.stringify({
