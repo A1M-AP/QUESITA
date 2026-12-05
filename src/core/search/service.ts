@@ -89,7 +89,8 @@ async function getJson(fetchImpl: typeof fetch, url: string, headers: Record<str
   }
   if (!res.ok) {
     void res.body?.cancel().catch(() => undefined)
-    if (res.status === 401 || res.status === 403) throw new UserFacingError('Chiave di ricerca rifiutata: controllala nelle impostazioni.', 'conflict')
+    if (res.status === 401 || res.status === 403)
+      throw new UserFacingError('Chiave di ricerca rifiutata: controllala nelle impostazioni.', 'conflict')
     if (res.status === 429) throw new UserFacingError('Limite di ricerche del servizio raggiunto: riprova più tardi.', 'conflict')
     throw new UserFacingError(`Il servizio di ricerca ha risposto con un errore (${res.status}).`, 'conflict')
   }
@@ -101,7 +102,9 @@ async function getJson(fetchImpl: typeof fetch, url: string, headers: Record<str
 }
 
 const STOP_WORDS = new Set(
-  'il lo la i gli le un uno una di del dello della dei degli delle da dal dallo dalla dai dagli dalle a al allo alla ai agli alle in nel nello nella nei negli nelle con su sul sullo sulla sui sugli sulle per tra fra e ed o od che chi cui non si è sono come quale quali quando dove cosa perché più meno anche ma se essere viene vengono deve devono può possono questo questa questi queste quello quella sua suo loro tutti tutte seguenti seguente'.split(' ')
+  'il lo la i gli le un uno una di del dello della dei degli delle da dal dallo dalla dai dagli dalle a al allo alla ai agli alle in nel nello nella nei negli nelle con su sul sullo sulla sui sugli sulle per tra fra e ed o od che chi cui non si è sono come quale quali quando dove cosa perché più meno anche ma se essere viene vengono deve devono può possono questo questa questi queste quello quella sua suo loro tutti tutte seguenti seguente'.split(
+    ' '
+  )
 )
 
 /** Parole chiave della domanda: la ricerca di Wikipedia richiede tutte le parole, quindi una frase intera spesso non trova nulla. */
@@ -149,6 +152,14 @@ export async function searchWikipedia(query: string, lang: string, fetchImpl: ty
   return out
 }
 
+/** Taglia alla fine di una frase o di una parola intera, con i puntini se il testo continua. */
+export function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  const sentence = cut.lastIndexOf('. ')
+  return sentence > max * 0.6 ? cut.slice(0, sentence + 1) : `${cut.replace(/\s+\S*$/, '')}…`
+}
+
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const t = setTimeout(resolve, ms)
@@ -193,7 +204,7 @@ async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fet
         provider: 'wikipedia' as const,
         title: r.title.slice(0, 300),
         url: `${base}/wiki/${encodeURIComponent(r.title.replace(/ /g, '_'))}`,
-        snippet: (typeof r.extract === 'string' ? r.extract.replace(/\s+/g, ' ').trim() : '').slice(0, 1200)
+        snippet: cutAtWord(typeof r.extract === 'string' ? r.extract.replace(/\s+/g, ' ').trim() : '', 1200)
       }
     ]
   })
@@ -201,7 +212,12 @@ async function wikipediaQuery(query: string, lang: string, fetchImpl: typeof fet
 
 export async function searchBrave(query: string, key: string, fetchImpl: typeof fetch, signal: AbortSignal): Promise<SearchResult[]> {
   const params = new URLSearchParams({ q: query, count: '6', search_lang: 'it' })
-  const body = (await getJson(fetchImpl, `https://api.search.brave.com/res/v1/web/search?${params}`, { 'x-subscription-token': key }, signal)) as {
+  const body = (await getJson(
+    fetchImpl,
+    `https://api.search.brave.com/res/v1/web/search?${params}`,
+    { 'x-subscription-token': key },
+    signal
+  )) as {
     web?: { results?: Array<{ title?: unknown; url?: unknown; description?: unknown }> }
   }
   const list = Array.isArray(body?.web?.results) ? body.web.results : []
@@ -241,22 +257,29 @@ export function createSearchService(deps: SearchDeps) {
       if (query.length < 3) throw new UserFacingError('Testo troppo corto per una ricerca.', 'validation')
       if (deps.offline()) throw new UserFacingError('Modalità offline attiva: la ricerca sul web è disattivata.', 'conflict')
       const providers = enabled()
-      if (providers.length === 0) throw new UserFacingError('Attiva almeno un servizio di ricerca in Impostazioni › Ricerca fonti.', 'conflict')
+      if (providers.length === 0)
+        throw new UserFacingError('Attiva almeno un servizio di ricerca in Impostazioni › Ricerca fonti.', 'conflict')
       const s = deps.settings()
-      if (deps.usage.today() >= s.dailyLimit) throw new UserFacingError('Limite giornaliero di ricerche raggiunto: riprova domani o alzalo nelle impostazioni.', 'conflict')
+      if (deps.usage.today() >= s.dailyLimit)
+        throw new UserFacingError('Limite giornaliero di ricerche raggiunto: riprova domani o alzalo nelle impostazioni.', 'conflict')
       deps.usage.add()
       const f = deps.fetch ?? fetch
       const settled = await Promise.allSettled(
         providers.map((p) => {
           const signal = AbortSignal.timeout(deps.timeoutMs ?? 15_000)
-          return p === 'wikipedia' ? searchWikipedia(query, s.wikipediaLang, f, signal) : searchBrave(query, deps.braveKey() ?? '', f, signal)
+          return p === 'wikipedia'
+            ? searchWikipedia(query, s.wikipediaLang, f, signal)
+            : searchBrave(query, deps.braveKey() ?? '', f, signal)
         })
       )
       const results: SearchResult[] = []
       const errors: string[] = []
       settled.forEach((r, i) => {
         if (r.status === 'fulfilled') results.push(...r.value)
-        else errors.push(`${SEARCH_PROVIDER_INFO[providers[i]!].name}: ${r.reason instanceof UserFacingError ? r.reason.message : 'errore imprevisto'}`)
+        else
+          errors.push(
+            `${SEARCH_PROVIDER_INFO[providers[i]!].name}: ${r.reason instanceof UserFacingError ? r.reason.message : 'errore imprevisto'}`
+          )
       })
       return { query, results, errors }
     }

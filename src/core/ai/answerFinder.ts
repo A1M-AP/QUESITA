@@ -127,10 +127,16 @@ export function parseFoundAnswer(raw: string, q: AnswerQuestion, results: Search
         })
       )
     ]
-    const need = Math.min(2, words.length)
+    // Le parole già nella domanda (es. "sistema", "gestione") non distinguono l'opzione: non contano.
+    const asked = new Set(significantWords(q.text))
+    const distinctive = words.filter((w) => !asked.has(w))
+    const need = Math.min(2, distinctive.length)
     const sources = cited.filter((r) => {
-      const hay = `${r.title} ${r.snippet}`.toLowerCase()
-      return need > 0 && words.filter((w) => hay.includes(w)).length >= need
+      const title = r.title.toLowerCase()
+      const hay = `${title} ${r.snippet}`.toLowerCase()
+      const hits = distinctive.filter((w) => hay.includes(w))
+      // Almeno 2 parole dell'opzione, oppure 1 nel titolo della pagina se l'opzione ne ha una sola.
+      return need > 0 && (hits.length >= need || (need === 1 && distinctive.some((w) => title.includes(w))))
     })
     // Senza una fonte pertinente la risposta viene dalle sole conoscenze del modello: la fiducia indicata
     // dal modello non è affidabile e viene limitata.
@@ -155,7 +161,7 @@ function significantWords(text: string): string[] {
 }
 
 const COMMON = new Set(
-  'della delle degli dello sono essere viene vengono deve devono quale quali questo questa quello quella tutti tutte anche sempre ogni altre altri nessuna nessuno risposte indicate'.split(
+  'della delle degli dello sono essere viene vengono deve devono quale quali questo questa quello quella tutti tutte anche sempre ogni altre altri nessuna nessuno risposte indicate insieme sistema sistemi gestione modo parte elementi attività processo processi base tipo maniera'.split(
     ' '
   )
 )

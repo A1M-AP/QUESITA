@@ -164,3 +164,14 @@ describe('parole chiave e fonti più severe', () => {
     expect(two?.confidence).toBe(0.95)
   })
 })
+
+describe('fonti: parole della domanda e anteprime', () => {
+  it('le parole già nella domanda non bastano a rendere pertinente una fonte', async () => {
+    const { cutAtWord } = await import('../src/core/search/service')
+    const q = { kind: 'multiple_choice' as const, text: 'Quale definizione approssima meglio un sistema di gestione?', options: ['Insieme di elementi correlati del sistema di gestione', 'Un canale televisivo standard', 'Un elenco'].map((t) => ({ text: t, isOriginalCorrect: false })), originalAnswerText: '' }
+    const res = [{ provider: 'wikipedia' as const, title: 'Canali standard', url: 'https://it.wikipedia.org/wiki/Canali_standard', snippet: 'sistema di gestione dei canali, insieme di elementi' }]
+    expect(parseFoundAnswer('{"risposta":["A"],"fonti":[1],"fiducia":0.9}', q, res)?.sources).toEqual([])
+    expect(cutAtWord('Nel febbraio 2020 il regolamento', 20)).toBe('Nel febbraio 2020…')
+    expect(cutAtWord('Breve.', 20)).toBe('Breve.')
+  })
+})

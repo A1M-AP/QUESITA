@@ -3252,3 +3252,14 @@ button.chip:disabled { opacity: 0.5; cursor: default; }
 .about p {
   margin: 2px 0 0;
 }
+
+/* Pulsante con l'aspetto di un link (es. "Mostra di più") */
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}

@@ -209,7 +209,7 @@ export function SourceSearchPanel({ questionId, onAdd }: { questionId: string; o
                       {r.title}
                     </a>
                     <span className="tag tag-neutral">{PROVIDER_LABEL[r.provider]}</span>
-                    {r.snippet && <p className="muted small">{r.snippet}</p>}
+                    {r.snippet && <Snippet text={r.snippet} />}
                     <p className="search-url small">{r.url}</p>
                   </div>
                   <button
@@ -232,5 +232,21 @@ export function SourceSearchPanel({ questionId, onAdd }: { questionId: string; o
         </>
       )}
     </div>
+  )
+}
+
+/** Anteprima di un risultato: le prime righe, con "Mostra di più" se il testo è lungo. */
+function Snippet({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const short = text.length <= 260 ? text : `${text.slice(0, 260).replace(/\s+\S*$/, '')}…`
+  return (
+    <p className="muted small">
+      {open ? text : short}{' '}
+      {text.length > 260 && (
+        <button className="link-btn" onClick={() => setOpen(!open)}>
+          {open ? 'Mostra meno' : 'Mostra di più'}
+        </button>
+      )}
+    </p>
   )
 }
